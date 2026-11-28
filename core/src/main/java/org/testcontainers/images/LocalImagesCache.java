@@ -70,21 +70,27 @@ enum LocalImagesCache {
         return true;
     }
 
-    private void populateFromList(List<Image> images) {
+    @VisibleForTesting
+    void populateFromList(List<Image> images) {
         for (Image image : images) {
             String[] repoTags = image.getRepoTags();
-            if (repoTags == null) {
-                log.debug("repoTags is null, skipping image: {}", image);
+            String[] repoDigests = image.getRepoDigests();
+            if (repoTags == null && repoDigests == null) {
+                log.debug("repoTags and repoDigests are null, skipping image: {}", image);
                 continue;
             }
 
+            ImageData imageData = ImageData.from(image);
             cache.putAll(
                 Stream
-                    .of(repoTags)
+                    .concat(
+                        Stream.of(repoTags == null ? new String[0] : repoTags),
+                        Stream.of(repoDigests == null ? new String[0] : repoDigests)
+                    )
                     // Protection against some edge case where local image repository tags end up with duplicates
                     // making toMap crash at merge time.
                     .distinct()
-                    .collect(Collectors.toMap(DockerImageName::new, it -> ImageData.from(image)))
+                    .collect(Collectors.toMap(DockerImageName::new, it -> imageData))
             );
         }
     }
