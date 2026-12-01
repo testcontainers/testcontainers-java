@@ -19,6 +19,19 @@ import static org.assertj.core.api.Assertions.fail;
 class ClickHouseContainerTest extends AbstractContainerDatabaseTest {
 
     @Test
+    void livenessCheckPortIsTheMappedHttpPort() {
+        // a mapped port that is easy to recognise, without starting the container
+        ClickHouseContainer clickhouse = new ClickHouseContainer("clickhouse/clickhouse-server:21.11-alpine") {
+            @Override
+            public Integer getMappedPort(int originalPort) {
+                return originalPort + 10000;
+            }
+        };
+
+        assertThat(clickhouse.getLivenessCheckPortNumbers()).containsExactly(18123);
+    }
+
+    @Test
     void testSimple() throws SQLException {
         try ( // container {
             ClickHouseContainer clickhouse = new ClickHouseContainer("clickhouse/clickhouse-server:21.11-alpine")
