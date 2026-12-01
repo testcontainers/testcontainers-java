@@ -5,7 +5,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.Set;
 
 /**
@@ -64,7 +64,7 @@ public class TimeplusContainer extends JdbcDatabaseContainer<TimeplusContainer> 
 
     @Override
     public Set<Integer> getLivenessCheckPortNumbers() {
-        return new HashSet<>(getMappedPort(HTTP_PORT));
+        return Collections.singleton(getMappedPort(HTTP_PORT));
     }
 
     @Override
