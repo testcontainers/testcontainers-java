@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 class ConnectionUrlTest {
 
@@ -62,6 +63,23 @@ class ConnectionUrlTest {
             .containsEntry("TC_TMPFS", "key:value,key1:value1");
         assertThat(url.getTmpfsOptions()).as("tmpfs option key has correct value").containsEntry("key", "value");
         assertThat(url.getTmpfsOptions()).as("tmpfs option key1 has correct value").containsEntry("key1", "value1");
+    }
+
+    @Test
+    void testTmpfsOptionWithMultipleMountOptions() {
+        String urlString =
+            "jdbc:tc:postgresql:16://hostname/databasename?TC_TMPFS=/var/lib/postgresql/data:rw,size=256m,mode=1777";
+        ConnectionUrl url = ConnectionUrl.newInstance(urlString);
+
+        assertThat(url.getTmpfsOptions()).containsOnly(entry("/var/lib/postgresql/data", "rw,size=256m,mode=1777"));
+    }
+
+    @Test
+    void testTmpfsOptionWithMultiplePathsAndMountOptions() {
+        String urlString = "jdbc:tc:postgresql:16://hostname/databasename?TC_TMPFS=/a:rw,size=64m,/b:ro";
+        ConnectionUrl url = ConnectionUrl.newInstance(urlString);
+
+        assertThat(url.getTmpfsOptions()).containsOnly(entry("/a", "rw,size=64m"), entry("/b", "ro"));
     }
 
     @Test

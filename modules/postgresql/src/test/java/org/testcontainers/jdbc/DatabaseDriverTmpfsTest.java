@@ -34,4 +34,14 @@ class DatabaseDriverTmpfsTest {
             assertThat(execResult.getExitCode()).as("tmpfs inside container has file that does exist").isZero();
         }
     }
+
+    @Test
+    void testDatabaseHasTmpFsWithMountOptionsViaConnectionString() throws Exception {
+        final String jdbcUrl = "jdbc:tc:postgresql:9.6.8://hostname/databasename?TC_TMPFS=/testtmpfs:rw,size=64m";
+        try (Connection ignored = DriverManager.getConnection(jdbcUrl)) {
+            JdbcDatabaseContainer<?> container = ContainerDatabaseDriver.getContainer(jdbcUrl);
+            Container.ExecResult execResult = container.execInContainer("grep", "/testtmpfs", "/proc/mounts");
+            assertThat(execResult.getStdout()).as("tmpfs is mounted with the size option").contains("size=65536k");
+        }
+    }
 }
