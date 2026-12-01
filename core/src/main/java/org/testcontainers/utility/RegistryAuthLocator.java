@@ -129,10 +129,13 @@ public class RegistryAuthLocator {
         final String registryName = effectiveRegistryName(dockerImageName);
         log.debug("Looking up auth config for image: {} at registry: {}", dockerImageName, registryName);
 
-        final Optional<AuthConfig> cachedAuth = cache.computeIfAbsent(
-            registryName,
-            __ -> lookupUncachedAuthConfig(registryName, dockerImageName)
-        );
+        Optional<AuthConfig> cachedAuth = lookupCachedAuthConfig(registryName, dockerImageName);
+
+        if (!cachedAuth.isPresent() && DOCKER_HUB_REGISTRY_NAMES.contains(dockerImageName.getRegistry())) {
+            final String indexServerAddress = indexServerAddress();
+            log.debug("No auth config found for {}, trying Docker Hub at {}", registryName, indexServerAddress);
+            cachedAuth = lookupCachedAuthConfig(indexServerAddress, dockerImageName);
+        }
 
         if (cachedAuth.isPresent()) {
             log.debug("Cached auth found: [{}]", AuthConfigUtil.toSafeString(cachedAuth.get()));
@@ -145,6 +148,10 @@ public class RegistryAuthLocator {
             // otherwise, defaultAuthConfig should already contain any credentials available
             return defaultAuthConfig;
         }
+    }
+
+    private Optional<AuthConfig> lookupCachedAuthConfig(String registryName, DockerImageName dockerImageName) {
+        return cache.computeIfAbsent(registryName, __ -> lookupUncachedAuthConfig(registryName, dockerImageName));
     }
 
     private Optional<AuthConfig> lookupUncachedAuthConfig(String registryName, DockerImageName dockerImageName) {
@@ -347,9 +354,13 @@ public class RegistryAuthLocator {
 
     private String effectiveRegistryName(DockerImageName dockerImageName) {
         final String registry = dockerImageName.getRegistry();
-        if (!StringUtils.isEmpty(registry) && !DOCKER_HUB_REGISTRY_NAMES.contains(registry)) {
+        if (!StringUtils.isEmpty(registry)) {
             return registry;
         }
+        return indexServerAddress();
+    }
+
+    private String indexServerAddress() {
         return StringUtils.defaultString(
             DockerClientFactory.instance().getInfo().getIndexServerAddress(),
             DEFAULT_REGISTRY_NAME
