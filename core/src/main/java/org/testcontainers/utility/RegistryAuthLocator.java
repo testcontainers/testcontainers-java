@@ -18,11 +18,14 @@ import org.zeroturnaround.exec.stream.LogOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -35,6 +38,10 @@ public class RegistryAuthLocator {
     private static final Logger log = LoggerFactory.getLogger(RegistryAuthLocator.class);
 
     private static final String DEFAULT_REGISTRY_NAME = "https://index.docker.io/v1/";
+
+    private static final Set<String> DOCKER_HUB_REGISTRY_NAMES = new HashSet<>(
+        Arrays.asList("docker.io", "index.docker.io")
+    );
 
     private static final String DOCKER_AUTH_ENV_VAR = "DOCKER_AUTH_CONFIG";
 
@@ -340,7 +347,7 @@ public class RegistryAuthLocator {
 
     private String effectiveRegistryName(DockerImageName dockerImageName) {
         final String registry = dockerImageName.getRegistry();
-        if (!StringUtils.isEmpty(registry)) {
+        if (!StringUtils.isEmpty(registry) && !DOCKER_HUB_REGISTRY_NAMES.contains(registry)) {
             return registry;
         }
         return StringUtils.defaultString(
