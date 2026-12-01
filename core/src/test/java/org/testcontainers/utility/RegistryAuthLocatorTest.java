@@ -52,6 +52,74 @@ class RegistryAuthLocatorTest {
     }
 
     @Test
+    void lookupAuthConfigForDockerHubImageWithoutRegistry() throws URISyntaxException, IOException {
+        assertDockerHubCredentialsFound("org/repo:1.0");
+    }
+
+    @Test
+    void lookupAuthConfigForDockerHubImageWithDockerIoRegistry() throws URISyntaxException, IOException {
+        assertDockerHubCredentialsFound("docker.io/org/repo:1.0");
+    }
+
+    @Test
+    void lookupAuthConfigForDockerHubImageWithIndexDockerIoRegistry() throws URISyntaxException, IOException {
+        assertDockerHubCredentialsFound("index.docker.io/library/repo:1.0");
+    }
+
+    @Test
+    void lookupAuthConfigForDockerIoImageUsesDockerIoAuthEntry() throws URISyntaxException, IOException {
+        final RegistryAuthLocator authLocator = createTestAuthLocator("config-docker-io-auth.json");
+
+        final AuthConfig authConfig = authLocator.lookupAuthConfig(
+            DockerImageName.parse("docker.io/org/repo:1.0"),
+            new AuthConfig()
+        );
+
+        assertThat(authConfig.getRegistryAddress()).isEqualTo("docker.io");
+        assertThat(authConfig.getUsername()).isEqualTo("hubuser");
+        assertThat(authConfig.getPassword()).isEqualTo("hubpass");
+    }
+
+    @Test
+    void lookupAuthConfigForDockerIoImageUsesDockerIoCredHelper() throws URISyntaxException, IOException {
+        final RegistryAuthLocator authLocator = createTestAuthLocator("config-docker-io-helper.json");
+
+        final AuthConfig authConfig = authLocator.lookupAuthConfig(
+            DockerImageName.parse("docker.io/org/repo:1.0"),
+            new AuthConfig()
+        );
+
+        assertThat(authConfig.getRegistryAddress()).isEqualTo("docker.io");
+        assertThat(authConfig.getUsername()).isEqualTo("helperuser");
+        assertThat(authConfig.getPassword()).isEqualTo("helpersecret");
+    }
+
+    @Test
+    void lookupAuthConfigForDockerIoImagePrefersDockerIoAuthEntryOverDockerHub()
+        throws URISyntaxException, IOException {
+        final RegistryAuthLocator authLocator = createTestAuthLocator("config-docker-hub-and-docker-io-auth.json");
+
+        final AuthConfig authConfig = authLocator.lookupAuthConfig(
+            DockerImageName.parse("docker.io/org/repo:1.0"),
+            new AuthConfig()
+        );
+
+        assertThat(authConfig.getRegistryAddress()).isEqualTo("docker.io");
+        assertThat(authConfig.getUsername()).isEqualTo("iouser");
+        assertThat(authConfig.getPassword()).isEqualTo("iopass");
+    }
+
+    private void assertDockerHubCredentialsFound(String imageName) throws URISyntaxException, IOException {
+        final RegistryAuthLocator authLocator = createTestAuthLocator("config-docker-hub-auth.json");
+
+        final AuthConfig authConfig = authLocator.lookupAuthConfig(DockerImageName.parse(imageName), new AuthConfig());
+
+        assertThat(authConfig.getRegistryAddress()).isEqualTo("https://index.docker.io/v1/");
+        assertThat(authConfig.getUsername()).isEqualTo("hubuser");
+        assertThat(authConfig.getPassword()).isEqualTo("hubpass");
+    }
+
+    @Test
     void lookupAuthConfigWithJsonKeyCredentials() throws URISyntaxException, IOException {
         final RegistryAuthLocator authLocator = createTestAuthLocator("config-with-json-key.json");
 
