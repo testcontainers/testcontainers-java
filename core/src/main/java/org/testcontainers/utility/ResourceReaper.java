@@ -74,21 +74,40 @@ public class ResourceReaper {
 
     public static synchronized ResourceReaper instance() {
         if (instance == null) {
-            boolean useRyuk = !Boolean.parseBoolean(System.getenv("TESTCONTAINERS_RYUK_DISABLED"));
-            if (useRyuk) {
-                //noinspection deprecation
-                instance = new RyukResourceReaper();
-            } else {
-                String ryukDisabledMessage =
+            if (TestcontainersConfiguration.getInstance().isReaperDisabled()) {
+                String reaperDisabledMessage =
                     "\n" +
                     "********************************************************************************" +
                     "\n" +
-                    "Ryuk has been disabled. This can cause unexpected behavior in your environment." +
+                    "Resource cleanup has been disabled entirely. Containers, networks, volumes and" +
+                    "\n" +
+                    "images created by Testcontainers will not be cleaned up automatically, including" +
+                    "\n" +
+                    "at JVM shutdown. Only use this on ephemeral environments that are discarded" +
+                    "\n" +
+                    "after the run." +
                     "\n" +
                     "********************************************************************************";
-                LOGGER.warn(ryukDisabledMessage);
+                LOGGER.warn(reaperDisabledMessage);
 
-                instance = new JVMHookResourceReaper();
+                instance = new DisabledResourceReaper();
+            } else {
+                boolean useRyuk = !Boolean.parseBoolean(System.getenv("TESTCONTAINERS_RYUK_DISABLED"));
+                if (useRyuk) {
+                    //noinspection deprecation
+                    instance = new RyukResourceReaper();
+                } else {
+                    String ryukDisabledMessage =
+                        "\n" +
+                        "********************************************************************************" +
+                        "\n" +
+                        "Ryuk has been disabled. This can cause unexpected behavior in your environment." +
+                        "\n" +
+                        "********************************************************************************";
+                    LOGGER.warn(ryukDisabledMessage);
+
+                    instance = new JVMHookResourceReaper();
+                }
             }
         }
 

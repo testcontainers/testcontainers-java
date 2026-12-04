@@ -39,6 +39,53 @@ class ResourceReaperTest {
         assertCleanup(labels);
     }
 
+    @Test
+    void shouldNotCleanupWhenReaperDisabled() {
+        Map<String, String> labels = runProcess(processExecutor -> {
+            processExecutor.environment("TESTCONTAINERS_REAPER_DISABLED", "true");
+        });
+
+        try {
+            assertNotCleanedUp(labels);
+        } finally {
+            removeLabeledResources(labels);
+        }
+    }
+
+    private void assertNotCleanedUp(Map<String, String> labels) {
+        DockerClient client = DockerClientFactory.instance().client();
+        List<String> labelValues = toLabelValues(labels);
+
+        assertThat(client.listContainersCmd().withFilter("label", labelValues).withShowAll(true).exec()).isNotEmpty();
+        assertThat(client.listNetworksCmd().withFilter("label", labelValues).exec()).isNotEmpty();
+    }
+
+    private void removeLabeledResources(Map<String, String> labels) {
+        DockerClient client = DockerClientFactory.instance().client();
+        List<String> labelValues = toLabelValues(labels);
+
+        client
+            .listContainersCmd()
+            .withFilter("label", labelValues)
+            .withShowAll(true)
+            .exec()
+            .forEach(container -> {
+                client.removeContainerCmd(container.getId()).withForce(true).withRemoveVolumes(true).exec();
+            });
+
+        client
+            .listNetworksCmd()
+            .withFilter("label", labelValues)
+            .exec()
+            .forEach(network -> {
+                client.removeNetworkCmd(network.getId()).exec();
+            });
+    }
+
+    private List<String> toLabelValues(Map<String, String> labels) {
+        return labels.entrySet().stream().map(it -> it.getKey() + "=" + it.getValue()).collect(Collectors.toList());
+    }
+
     private void assertCleanup(Map<String, String> labels) {
         DockerClient client = DockerClientFactory.instance().client();
         ConditionFactory awaitFactory = Awaitility
@@ -46,11 +93,7 @@ class ResourceReaperTest {
             .atMost(Duration.ofMinutes(1))
             .pollInterval(Duration.ofSeconds(1));
 
-        List<String> labelValues = labels
-            .entrySet()
-            .stream()
-            .map(it -> it.getKey() + "=" + it.getValue())
-            .collect(Collectors.toList());
+        List<String> labelValues = toLabelValues(labels);
 
         awaitFactory.untilAsserted(() -> {
             assertThat(client.listContainersCmd().withFilter("label", labelValues).withShowAll(true).exec()).isEmpty();

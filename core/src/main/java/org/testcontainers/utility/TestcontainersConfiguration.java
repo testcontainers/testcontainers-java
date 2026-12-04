@@ -155,6 +155,15 @@ public class TestcontainersConfiguration {
         return Integer.parseInt(getEnvVarOrProperty("ryuk.container.timeout", "30"));
     }
 
+    /**
+     * @return whether all automatic resource cleanup (Ryuk and the JVM shutdown hook fallback) is disabled.
+     * Unlike {@code TESTCONTAINERS_RYUK_DISABLED}, which still cleans up at JVM shutdown, this skips cleanup
+     * entirely and is only intended for ephemeral environments that are discarded after the run.
+     */
+    public boolean isReaperDisabled() {
+        return Boolean.parseBoolean(getEnvVarOrProperty("reaper.disabled", "false"));
+    }
+
     @Deprecated
     public String getKafkaImage() {
         return getImage(KAFKA_IMAGE).asCanonicalNameString();
