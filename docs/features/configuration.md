@@ -88,6 +88,16 @@ but does not allow starting privileged containers, you can turn off the Ryuk con
 !!!tip
     Note that Testcontainers will continue doing the cleanup at JVM's shutdown, unless you `kill -9` your JVM process.
 
+### Disabling all automatic cleanup
+If your environment is fully ephemeral and discarded after the test run, for example a CI runner's VM, you can
+disable automatic resource cleanup entirely by setting `TESTCONTAINERS_REAPER_DISABLED` **environment variable**
+to `true`. Unlike disabling Ryuk, this also skips the JVM shutdown hook fallback, so containers, networks, volumes
+and images created by Testcontainers are not cleaned up automatically at all, including at JVM shutdown.
+
+!!!warning
+    Only use this when something else is guaranteed to discard the environment. Explicit cleanup, such as
+    try-with-resources or `container.stop()`, is unaffected and keeps working as usual.
+
 ## Customizing image pull behaviour
 
 > **pull.timeout = 120**
