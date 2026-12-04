@@ -30,6 +30,16 @@ export TESTCONTAINERS_HOST_OVERRIDE=$(colima ls -j | jq -r '.address')
 export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"
 ```
 
+## Kiri
+
+In order to run testcontainers against [Kiri](https://runkiri.com) on macOS the env var below should be set
+
+```bash
+export DOCKER_HOST="unix://${HOME}/.kiri/run/docker.sock"
+```
+
+No other setting is needed: Ryuk and the mapped container ports work with only `DOCKER_HOST` set.
+
 ## Podman
 
 In order to run testcontainers against [podman](https://podman.io/) the env vars bellow should be set
