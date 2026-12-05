@@ -86,6 +86,37 @@ The previous implementation should be registered in `META-INF/services/org.testc
 !!! warning
     `CreateContainerCmdModifier` implementation will apply to all containers created by Testcontainers.
 
+## Customizing Testcontainers' own threads
+
+Testcontainers runs some of its work on threads it creates itself. Most of them belong to pools that are shared by
+the whole JVM and that create their threads lazily.
+
+Tools that track state per thread, such as a test framework that attributes output to the test that produced it,
+can customize how these threads are created with a `ThreadFactoryCustomizer`, via the Service Provider Interface (SPI) mechanism.
+The customizer receives the factory Testcontainers would otherwise use, and returns the factory to use instead.
+It applies to the threads that:
+
+* run port checks for wait strategies (`testcontainers-wait-*`)
+* start containers in parallel with `Startables.deepStart` (`testcontainers-lifecycle-*`)
+* watch image pulls (`testcontainers-pull-watchdog-*`)
+* keep the connection to Ryuk open (`testcontainers-ryuk`)
+* start containers for the R2DBC module (`testcontainers-r2dbc-*`)
+
+It does not apply to the threads of the `duct-tape` library (`ducttape-*`), on which most wait strategies and startup
+checks run their retries with a timeout, nor to the threads `docker-java` starts for streaming calls, such as following
+a container's logs.
+
+<!--codeinclude-->
+[ThreadFactoryCustomizer example implementation](../../core/src/test/java/org/testcontainers/custom/TestThreadFactoryCustomizer.java)
+<!--/codeinclude-->
+
+The previous implementation should be registered in `META-INF/services/org.testcontainers.core.ThreadFactoryCustomizer` file.
+
+!!! warning
+    A `ThreadFactoryCustomizer` applies to all of the threads listed above, and is loaded once,
+    when the first of them is created. The factory it returns should delegate to the one it receives,
+    so that the threads keep their names and remain daemon threads.
+
 ## Parallel Container Startup
 
 Usually, containers are started sequentially when more than one container is used.
