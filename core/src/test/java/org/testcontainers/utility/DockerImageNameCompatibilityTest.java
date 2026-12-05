@@ -158,6 +158,37 @@ class DockerImageNameCompatibilityTest {
         assertThat(DockerImageName.parse("quay.io/postgres:16").isCompatibleWith(DockerImageName.parse("postgres")))
             .as("quay.io/postgres:16 != postgres")
             .isFalse();
+        assertThat(
+            DockerImageName.parse("docker.io/library/mysql:8").isCompatibleWith(DockerImageName.parse("postgres"))
+        )
+            .as("docker.io/library/mysql:8 != postgres")
+            .isFalse();
+        assertThat(
+            DockerImageName
+                .parse("docker.io/library/postgres:16")
+                .isCompatibleWith(DockerImageName.parse("postgres:15"))
+        )
+            .as("docker.io/library/postgres:16 != postgres:15")
+            .isFalse();
+    }
+
+    @Test
+    void testLibraryPrefixStillChecksRepositoryAndTag() {
+        assertThat(DockerImageName.parse("library/postgres:16").isCompatibleWith(DockerImageName.parse("postgres")))
+            .as("library/postgres:16 ~= postgres")
+            .isTrue();
+        assertThat(DockerImageName.parse("postgres:16").isCompatibleWith(DockerImageName.parse("library/postgres")))
+            .as("postgres:16 ~= library/postgres")
+            .isTrue();
+        assertThat(DockerImageName.parse("library/mysql:8").isCompatibleWith(DockerImageName.parse("postgres")))
+            .as("library/mysql:8 != postgres")
+            .isFalse();
+        assertThat(DockerImageName.parse("library/postgres:16").isCompatibleWith(DockerImageName.parse("postgres:15")))
+            .as("library/postgres:16 != postgres:15")
+            .isFalse();
+        assertThat(DockerImageName.parse("library/foo/bar").isCompatibleWith(DockerImageName.parse("foo/bar")))
+            .as("library/foo/bar != foo/bar (library/ only applies to single-segment names)")
+            .isFalse();
     }
 
     @Test

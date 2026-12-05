@@ -265,25 +265,17 @@ public final class DockerImageName {
      * If a version tag part is present in the <code>other</code> image name, the tags must exactly match, unless it
      * is 'latest'. If a version part is not present in the <code>other</code> image name, the tag contents are ignored.
      * <p>
-     * An explicit Docker Hub registry (<code>docker.io</code> or <code>index.docker.io</code>) is treated the same as no
-     * registry, so <code>docker.io/postgres:16</code> is compatible with <code>postgres</code>.
+     * Docker Hub names are compared in their normalized form: an explicit Docker Hub registry (<code>docker.io</code> or
+     * <code>index.docker.io</code>) is treated the same as no registry, and single-segment official image names are
+     * treated the same with or without the <code>library/</code> prefix. For example,
+     * <code>docker.io/library/postgres:16</code>, <code>docker.io/postgres:16</code> and <code>library/postgres:16</code>
+     * are all compatible with <code>postgres</code>.
      *
      * @param other the other image that we are trying to test compatibility with
      * @return whether this image has declared compatibility.
      */
     public boolean isCompatibleWith(DockerImageName other) {
-        DockerImageName self = withoutDockerHubRegistry(this);
-        DockerImageName otherImage = withoutDockerHubRegistry(other);
-
-        // Make sure we always compare against a version of the image name containing the LIBRARY_PREFIX
-        String finalImageName;
-        if (self.repository.startsWith(LIBRARY_PREFIX)) {
-            finalImageName = self.repository;
-        } else {
-            finalImageName = LIBRARY_PREFIX + self.repository;
-        }
-        DockerImageName imageWithLibraryPrefix = DockerImageName.parse(finalImageName);
-        if (otherImage.equals(self) || imageWithLibraryPrefix.equals(self)) {
+        if (normalizeDockerHubName(other).equals(normalizeDockerHubName(this))) {
             return true;
         }
 
@@ -294,11 +286,19 @@ public final class DockerImageName {
         return this.compatibleSubstituteFor.isCompatibleWith(other);
     }
 
-    private static DockerImageName withoutDockerHubRegistry(DockerImageName image) {
+    /**
+     * Returns the name in the form Docker resolves it to on Docker Hub: without a Docker Hub registry and, for
+     * single-segment official image names, with the <code>library/</code> prefix. Other names are returned unchanged.
+     */
+    private static DockerImageName normalizeDockerHubName(DockerImageName image) {
+        DockerImageName normalized = image;
         if (DOCKER_HUB_REGISTRY.equals(image.registry) || LEGACY_DOCKER_HUB_REGISTRY.equals(image.registry)) {
-            return image.withRegistry("");
+            normalized = normalized.withRegistry("");
         }
-        return image;
+        if (normalized.registry.isEmpty() && normalized.repository.indexOf('/') == -1) {
+            normalized = normalized.withRepository(LIBRARY_PREFIX + normalized.repository);
+        }
+        return normalized;
     }
 
     /**
