@@ -81,9 +81,11 @@ class RyukResourceReaper extends ResourceReaper {
 
         String host = ryukContainer.getHost();
         Integer ryukPort = ryukContainer.getFirstMappedPort();
-        Thread kiraThread = new Thread(
-            DockerClientFactory.TESTCONTAINERS_THREAD_GROUP,
-            () -> {
+        Thread kiraThread = ThreadFactoryCustomizers
+            .customize(runnable -> {
+                return new Thread(DockerClientFactory.TESTCONTAINERS_THREAD_GROUP, runnable, "testcontainers-ryuk");
+            })
+            .newThread(() -> {
                 while (true) {
                     RYUK_ACK_RATE_LIMITER.doWhenReady(() -> {
                         int index = 0;
@@ -121,9 +123,7 @@ class RyukResourceReaper extends ResourceReaper {
                         }
                     });
                 }
-            },
-            "testcontainers-ryuk"
-        );
+            });
         kiraThread.setDaemon(true);
         kiraThread.start();
         // We need to wait before we can start any containers to make sure that we delete them
