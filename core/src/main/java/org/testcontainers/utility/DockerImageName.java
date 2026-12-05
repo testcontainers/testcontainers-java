@@ -28,6 +28,11 @@ public final class DockerImageName {
 
     private static final String LIBRARY_PREFIX = "library/";
 
+    /* Registry names that refer to Docker Hub, which is also used when no registry is given */
+    private static final String DOCKER_HUB_REGISTRY = "docker.io";
+
+    private static final String LEGACY_DOCKER_HUB_REGISTRY = "index.docker.io";
+
     private final String rawName;
 
     @With
@@ -259,20 +264,26 @@ public final class DockerImageName {
      * <p>
      * If a version tag part is present in the <code>other</code> image name, the tags must exactly match, unless it
      * is 'latest'. If a version part is not present in the <code>other</code> image name, the tag contents are ignored.
+     * <p>
+     * An explicit Docker Hub registry (<code>docker.io</code> or <code>index.docker.io</code>) is treated the same as no
+     * registry, so <code>docker.io/postgres:16</code> is compatible with <code>postgres</code>.
      *
      * @param other the other image that we are trying to test compatibility with
      * @return whether this image has declared compatibility.
      */
     public boolean isCompatibleWith(DockerImageName other) {
+        DockerImageName self = withoutDockerHubRegistry(this);
+        DockerImageName otherImage = withoutDockerHubRegistry(other);
+
         // Make sure we always compare against a version of the image name containing the LIBRARY_PREFIX
         String finalImageName;
-        if (this.repository.startsWith(LIBRARY_PREFIX)) {
-            finalImageName = this.repository;
+        if (self.repository.startsWith(LIBRARY_PREFIX)) {
+            finalImageName = self.repository;
         } else {
-            finalImageName = LIBRARY_PREFIX + this.repository;
+            finalImageName = LIBRARY_PREFIX + self.repository;
         }
         DockerImageName imageWithLibraryPrefix = DockerImageName.parse(finalImageName);
-        if (other.equals(this) || imageWithLibraryPrefix.equals(this)) {
+        if (otherImage.equals(self) || imageWithLibraryPrefix.equals(self)) {
             return true;
         }
 
@@ -281,6 +292,13 @@ public final class DockerImageName {
         }
 
         return this.compatibleSubstituteFor.isCompatibleWith(other);
+    }
+
+    private static DockerImageName withoutDockerHubRegistry(DockerImageName image) {
+        if (DOCKER_HUB_REGISTRY.equals(image.registry) || LEGACY_DOCKER_HUB_REGISTRY.equals(image.registry)) {
+            return image.withRegistry("");
+        }
+        return image;
     }
 
     /**
