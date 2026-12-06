@@ -8,6 +8,7 @@ public interface R2DBCDatabaseContainer extends Startable {
 
     /**
      * @return an R2DBC connection URL that may be used to connect to the dockerized database
+     * @throws UnsupportedOperationException if the container does not implement this method
      */
     default String getR2dbcUrl() {
         throw new UnsupportedOperationException("getR2dbcUrl not implemented for this container");

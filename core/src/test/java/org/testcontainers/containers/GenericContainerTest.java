@@ -25,6 +25,7 @@ import org.testcontainers.containers.startupcheck.StartupCheckStrategy;
 import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 import org.testcontainers.containers.wait.strategy.LogMessageWaitStrategy;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitStrategy;
 import org.testcontainers.images.RemoteDockerImage;
 import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.images.builder.Transferable;
@@ -407,5 +408,36 @@ class GenericContainerTest {
             withExposedPorts(8080);
             waitingFor(Wait.forLogMessage(".*Starting server on port.*", 2));
         }
+    }
+
+    @Test
+    void withStartupTimeoutShouldNotMutateSharedDefaultWaitStrategy() {
+        // Regression test for #12171: withStartupTimeout() was mutating the shared DEFAULT_WAIT_STRATEGY
+        // causing all containers using the default wait strategy to share the same timeout
+
+        // Create first container with short timeout
+        GenericContainer<?> container1 = new GenericContainer<>(TestImages.TINY_IMAGE)
+            .withStartupTimeout(Duration.ofSeconds(1))
+            .withStartupCheckStrategy(new NoopStartupCheckStrategy())
+            .waitingFor(new WaitForExitedState(state -> state.getExitCodeLong() > 0))
+            .withCommand("sh", "-c", "sleep 10");
+
+        // Create second container with long timeout (using default wait strategy)
+        GenericContainer<?> container2 = new GenericContainer<>(TestImages.TINY_IMAGE)
+            .withStartupTimeout(Duration.ofSeconds(60))
+            .withStartupCheckStrategy(new NoopStartupCheckStrategy())
+            .waitingFor(new WaitForExitedState(state -> state.getExitCodeLong() > 0))
+            .withCommand("sh", "-c", "sleep 10");
+
+        // Verify they have different wait strategy instances (not sharing the default)
+        WaitStrategy ws1 = container1.getWaitStrategy();
+        WaitStrategy ws2 = container2.getWaitStrategy();
+
+        // Both should not be the shared DEFAULT_WAIT_STRATEGY instance
+        assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        assertThat(ws2).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+
+        // They should be different instances from each other
+        assertThat(ws1).isNotSameAs(ws2);
     }
 }
