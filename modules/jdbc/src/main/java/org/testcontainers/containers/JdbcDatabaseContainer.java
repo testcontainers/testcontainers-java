@@ -335,6 +335,13 @@ public abstract class JdbcDatabaseContainer<SELF extends JdbcDatabaseContainer<S
         return urlParameters;
     }
 
+    /**
+     * @return the URL parameters as a query string (e.g., "?param1=value1&param2=value2") or empty string if none
+     */
+    public String getUrlParameters() {
+        return constructUrlParameters("?", "&");
+    }
+
     @Deprecated
     protected void optionallyMapResourceParameterAsVolume(
         @NotNull String paramName,

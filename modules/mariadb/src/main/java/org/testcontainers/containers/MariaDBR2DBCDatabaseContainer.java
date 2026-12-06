@@ -32,4 +32,16 @@ public class MariaDBR2DBCDatabaseContainer implements R2DBCDatabaseContainer {
             .option(ConnectionFactoryOptions.PASSWORD, container.getPassword())
             .build();
     }
+
+    @Override
+    public String getR2dbcUrl() {
+        String additionalParams = container.getUrlParameters();
+        return "r2dbc:mariadb://" +
+            container.getHost() +
+            ":" +
+            container.getMappedPort(MariaDBContainer.MARIADB_PORT) +
+            "/" +
+            container.getDatabaseName() +
+            additionalParams;
+    }
 }

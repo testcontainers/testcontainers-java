@@ -32,4 +32,16 @@ public final class PostgreSQLR2DBCDatabaseContainer implements R2DBCDatabaseCont
             .option(ConnectionFactoryOptions.PASSWORD, container.getPassword())
             .build();
     }
+
+    @Override
+    public String getR2dbcUrl() {
+        String additionalParams = container.getUrlParameters();
+        return "r2dbc:postgresql://" +
+            container.getHost() +
+            ":" +
+            container.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT) +
+            "/" +
+            container.getDatabaseName() +
+            additionalParams;
+    }
 }

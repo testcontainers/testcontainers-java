@@ -45,4 +45,16 @@ public class ClickHouseR2DBCDatabaseContainer implements R2DBCDatabaseContainer 
             .option(ConnectionFactoryOptions.PROTOCOL, "http")
             .build();
     }
+
+    @Override
+    public String getR2dbcUrl() {
+        String additionalParams = container.getUrlParameters();
+        return "r2dbc:clickhouse://" +
+            container.getHost() +
+            ":" +
+            container.getMappedPort(ClickHouseContainer.HTTP_PORT) +
+            "/" +
+            container.getDatabaseName() +
+            additionalParams;
+    }
 }
