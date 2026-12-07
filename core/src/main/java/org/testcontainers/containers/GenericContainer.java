@@ -1219,7 +1219,13 @@ public class GenericContainer<SELF extends GenericContainer<SELF>>
      */
     @Override
     public SELF withStartupTimeout(Duration startupTimeout) {
-        getWaitStrategy().withStartupTimeout(startupTimeout);
+        // Avoid mutating the shared DEFAULT_WAIT_STRATEGY by creating a copy if needed
+        WaitStrategy waitStrategy = getWaitStrategy();
+        if (waitStrategy == DEFAULT_WAIT_STRATEGY) {
+            waitStrategy = Wait.defaultWaitStrategy();
+            this.waitStrategy = waitStrategy;
+        }
+        waitStrategy.withStartupTimeout(startupTimeout);
         return self();
     }
 

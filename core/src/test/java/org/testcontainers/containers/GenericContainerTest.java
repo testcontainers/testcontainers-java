@@ -25,6 +25,7 @@ import org.testcontainers.containers.startupcheck.StartupCheckStrategy;
 import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 import org.testcontainers.containers.wait.strategy.LogMessageWaitStrategy;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitStrategy;
 import org.testcontainers.images.RemoteDockerImage;
 import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.images.builder.Transferable;
@@ -406,6 +407,46 @@ class GenericContainerTest {
             super(DockerImageName.parse(image));
             withExposedPorts(8080);
             waitingFor(Wait.forLogMessage(".*Starting server on port.*", 2));
+        }
+    }
+
+    @Test
+    void withStartupTimeoutShouldNotMutateSharedDefaultWaitStrategy() {
+        // Regression test for #12171: withStartupTimeout() was mutating the shared DEFAULT_WAIT_STRATEGY
+        // causing all containers using the default wait strategy to share the same timeout.
+        // No container startup is needed - we just verify the wait strategy instances.
+
+        // Container with no startup timeout - should use the default wait strategy
+        try (GenericContainer<?> defaultContainer = new GenericContainer<>(TestImages.TINY_IMAGE)) {
+            WaitStrategy defaultWs = defaultContainer.getWaitStrategy();
+            assertThat(defaultWs).isSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
+
+        // Container with startup timeout - should get a COPY of the default wait strategy
+        try (GenericContainer<?> container1 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(1))) {
+            WaitStrategy ws1 = container1.getWaitStrategy();
+            assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+            assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
+
+        // Another container with different timeout - should get a DIFFERENT copy
+        try (GenericContainer<?> container2 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(60))) {
+            WaitStrategy ws2 = container2.getWaitStrategy();
+            assertThat(ws2).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
+
+        // Verify the two timeout containers have different wait strategy instances
+        try (GenericContainer<?> container1 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(1));
+             GenericContainer<?> container2 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(60))) {
+            WaitStrategy ws1 = container1.getWaitStrategy();
+            WaitStrategy ws2 = container2.getWaitStrategy();
+            assertThat(ws1).isNotSameAs(ws2);
+            assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+            assertThat(ws2).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
         }
     }
 }
