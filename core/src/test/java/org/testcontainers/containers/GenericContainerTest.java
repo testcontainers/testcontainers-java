@@ -413,31 +413,40 @@ class GenericContainerTest {
     @Test
     void withStartupTimeoutShouldNotMutateSharedDefaultWaitStrategy() {
         // Regression test for #12171: withStartupTimeout() was mutating the shared DEFAULT_WAIT_STRATEGY
-        // causing all containers using the default wait strategy to share the same timeout
+        // causing all containers using the default wait strategy to share the same timeout.
+        // No container startup is needed - we just verify the wait strategy instances.
 
-        // Create first container with short timeout
-        GenericContainer<?> container1 = new GenericContainer<>(TestImages.TINY_IMAGE)
-            .withStartupTimeout(Duration.ofSeconds(1))
-            .withStartupCheckStrategy(new NoopStartupCheckStrategy())
-            .waitingFor(new WaitForExitedState(state -> state.getExitCodeLong() > 0))
-            .withCommand("sh", "-c", "sleep 10");
+        // Container with no startup timeout - should use the default wait strategy
+        try (GenericContainer<?> defaultContainer = new GenericContainer<>(TestImages.TINY_IMAGE)) {
+            WaitStrategy defaultWs = defaultContainer.getWaitStrategy();
+            assertThat(defaultWs).isSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
 
-        // Create second container with long timeout (using default wait strategy)
-        GenericContainer<?> container2 = new GenericContainer<>(TestImages.TINY_IMAGE)
-            .withStartupTimeout(Duration.ofSeconds(60))
-            .withStartupCheckStrategy(new NoopStartupCheckStrategy())
-            .waitingFor(new WaitForExitedState(state -> state.getExitCodeLong() > 0))
-            .withCommand("sh", "-c", "sleep 10");
+        // Container with startup timeout - should get a COPY of the default wait strategy
+        try (GenericContainer<?> container1 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(1))) {
+            WaitStrategy ws1 = container1.getWaitStrategy();
+            assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+            assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
 
-        // Verify they have different wait strategy instances (not sharing the default)
-        WaitStrategy ws1 = container1.getWaitStrategy();
-        WaitStrategy ws2 = container2.getWaitStrategy();
+        // Another container with different timeout - should get a DIFFERENT copy
+        try (GenericContainer<?> container2 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(60))) {
+            WaitStrategy ws2 = container2.getWaitStrategy();
+            assertThat(ws2).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
 
-        // Both should not be the shared DEFAULT_WAIT_STRATEGY instance
-        assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
-        assertThat(ws2).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
-
-        // They should be different instances from each other
-        assertThat(ws1).isNotSameAs(ws2);
+        // Verify the two timeout containers have different wait strategy instances
+        try (GenericContainer<?> container1 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(1));
+             GenericContainer<?> container2 = new GenericContainer<>(TestImages.TINY_IMAGE)
+                .withStartupTimeout(Duration.ofSeconds(60))) {
+            WaitStrategy ws1 = container1.getWaitStrategy();
+            WaitStrategy ws2 = container2.getWaitStrategy();
+            assertThat(ws1).isNotSameAs(ws2);
+            assertThat(ws1).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+            assertThat(ws2).isNotSameAs(GenericContainer.DEFAULT_WAIT_STRATEGY);
+        }
     }
 }
