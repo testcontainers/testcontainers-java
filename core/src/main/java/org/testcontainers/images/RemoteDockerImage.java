@@ -161,11 +161,33 @@ public class RemoteDockerImage extends LazyFuture<String> {
         try {
             return pullImageCmd.exec(new TimeLimitedLoggedPullImageResultCallback(logger)).awaitCompletion();
         } catch (DockerClientException | NotFoundException e) {
-            // Try to fallback to x86
+            if (!isPlatformManifestMismatch(e.getMessage()) || !isArm64Daemon()) {
+                throw e;
+            }
             return pullImageCmd
                 .withPlatform("linux/amd64")
                 .exec(new TimeLimitedLoggedPullImageResultCallback(logger))
                 .awaitCompletion();
+        }
+    }
+
+    private static boolean isPlatformManifestMismatch(String message) {
+        return (
+            message != null &&
+            (
+                (message.contains("no matching manifest for ") && message.contains(" in the manifest list entries")) ||
+                message.contains("no match for platform in manifest")
+            )
+        );
+    }
+
+    private boolean isArm64Daemon() {
+        try {
+            String architecture = dockerClient.versionCmd().exec().getArch();
+            return "arm64".equalsIgnoreCase(architecture) || "aarch64".equalsIgnoreCase(architecture);
+        } catch (RuntimeException e) {
+            // A failed architecture lookup should preserve the original pull failure.
+            return false;
         }
     }
 
