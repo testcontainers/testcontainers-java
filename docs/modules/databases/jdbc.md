@@ -17,7 +17,7 @@ _N.B:_
 **Original URL**: `jdbc:mysql://localhost:3306/databasename`
 
 Insert `tc:` after `jdbc:` as follows. Note that the hostname and port will be ignored; you can leave these as-is or set them to any value.
-For MySQL, MariaDB, PostgreSQL (including PostGIS, TimescaleDB and pgvector), CrateDB, Presto and YugabyteDB, the database name is used as the name of the database in the container. For other databases, it is ignored.
+For MySQL, MariaDB, PostgreSQL (including PostGIS, TimescaleDB and pgvector) and YugabyteDB, the database name is used as the name of the database in the container. For CrateDB it is used as the default schema, and for Presto it is used as the catalog (for example `tpch` or `memory`). For other databases, it is ignored.
 
 !!! note
     We will use `///` (host-less URIs) from now on to emphasis the unimportance of the `host:port` pair.  
