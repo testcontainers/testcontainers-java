@@ -36,6 +36,10 @@ class MySQLJDBCDriverTest extends AbstractJDBCDriverTest {
                     EnumSet.of(Options.CharacterSet),
                 },
                 { "jdbc:tc:mysql:8.0.36://hostname/databasename", EnumSet.noneOf(Options.class) },
+                {
+                    "jdbc:tc:mysql:8.0.36:///databasename?user=someuser&password=somepwd",
+                    EnumSet.of(Options.JDBCParams),
+                },
                 { "jdbc:tc:mysql:8.0.36://hostname/databasename?useSSL=false", EnumSet.noneOf(Options.class) },
                 {
                     "jdbc:tc:mysql:8.0.36://hostname/databasename?TC_MY_CNF=somepath/mysql_conf_override",
