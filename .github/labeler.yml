@@ -65,8 +65,8 @@
       - modules/db2/**/*
 "modules/dind":
   - changed-files:
-      - any-glob-to-any-file:
-          - modules/dind/**/*
+    - any-glob-to-any-file:
+      - modules/dind/**/*
 "modules/dynalite":
   - changed-files:
     - any-glob-to-any-file:
