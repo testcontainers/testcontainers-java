@@ -26,7 +26,7 @@ Add the following dependency to your `pom.xml`/`build.gradle` file:
     ```xml
     <dependency>
         <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers-dinds</artifactId>
+        <artifactId>testcontainers-dind</artifactId>
         <version>{{latest_version}}</version>
         <scope>test</scope>
     </dependency>
