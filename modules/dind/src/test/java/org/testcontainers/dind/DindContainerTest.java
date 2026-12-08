@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Container;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
-import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,9 +13,8 @@ class DindContainerTest {
     @Test
     void shouldStartWithDockerInside() throws Exception {
         try (
-            // starting_did {
-            DindContainer dind = new DindContainer(DockerImageName.parse("docker:28.0.1-dind"))
-                .withLogConsumer(new Slf4jLogConsumer(log))
+            // starting_dind {
+            DindContainer dind = new DindContainer("docker:28.0.1-dind").withLogConsumer(new Slf4jLogConsumer(log))
             //
         ) {
             dind.start();

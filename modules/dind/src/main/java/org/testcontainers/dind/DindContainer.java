@@ -12,10 +12,17 @@ import java.util.Map;
  */
 public class DindContainer extends GenericContainer<DindContainer> {
 
+    private static final DockerImageName DEFAULT_IMAGE_NAME = DockerImageName.parse("docker");
+
     public static int DEFAULT_DOCKER_DAEMON_PORT_NUMBER = 2375;
+
+    public DindContainer(String dockerImageName) {
+        this(DockerImageName.parse(dockerImageName));
+    }
 
     public DindContainer(DockerImageName dockerImageName) {
         super(dockerImageName);
+        dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME);
         addExposedPorts(DEFAULT_DOCKER_DAEMON_PORT_NUMBER);
         setPrivilegedMode(true);
         addEnv("DOCKER_HOST", "tcp://localhost:" + DEFAULT_DOCKER_DAEMON_PORT_NUMBER);
