@@ -70,6 +70,7 @@ updates:
       - "/modules/database-commons"
       - "/modules/databend"
       - "/modules/db2"
+      - "/modules/dind"
       - "/modules/elasticsearch"
       - "/modules/gcloud"
       - "/modules/hivemq"
