@@ -5,6 +5,7 @@ import com.github.dockerjava.api.command.PullImageCmd;
 import com.github.dockerjava.api.exception.DockerClientException;
 import com.github.dockerjava.api.exception.InternalServerErrorException;
 import com.github.dockerjava.api.exception.NotFoundException;
+import com.github.dockerjava.api.model.Version;
 import com.google.common.util.concurrent.Futures;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -140,7 +141,7 @@ public class RemoteDockerImage extends LazyFuture<String> {
     ) {
         return () -> {
             try {
-                pullImage(pullImageCmd, logger);
+                pullImage(pullImageCmd, logger, imageName);
                 dockerImageName.set(imageName.asCanonicalNameString());
                 return true;
             } catch (InterruptedException | InternalServerErrorException e) {
@@ -156,16 +157,30 @@ public class RemoteDockerImage extends LazyFuture<String> {
         };
     }
 
-    private TimeLimitedLoggedPullImageResultCallback pullImage(PullImageCmd pullImageCmd, Logger logger)
-        throws InterruptedException {
+    private TimeLimitedLoggedPullImageResultCallback pullImage(
+        PullImageCmd pullImageCmd,
+        Logger logger,
+        DockerImageName imageName
+    ) throws InterruptedException {
         try {
             return pullImageCmd.exec(new TimeLimitedLoggedPullImageResultCallback(logger)).awaitCompletion();
         } catch (DockerClientException | NotFoundException e) {
-            if (!isPlatformManifestMismatch(e.getMessage()) || !isArm64Daemon()) {
+            if (!isPlatformManifestMismatch(e.getMessage())) {
                 throw e;
             }
+            String architecture = getDaemonArchitecture();
+            if (!"arm64".equalsIgnoreCase(architecture) && !"aarch64".equalsIgnoreCase(architecture)) {
+                throw e;
+            }
+            String fallbackPlatform = "linux/amd64";
+            logger.warn(
+                "Pulling image {} failed on Docker daemon architecture {}: no matching platform in the manifest. Retrying for {}.",
+                imageName,
+                architecture,
+                fallbackPlatform
+            );
             return pullImageCmd
-                .withPlatform("linux/amd64")
+                .withPlatform(fallbackPlatform)
                 .exec(new TimeLimitedLoggedPullImageResultCallback(logger))
                 .awaitCompletion();
         }
@@ -181,13 +196,13 @@ public class RemoteDockerImage extends LazyFuture<String> {
         );
     }
 
-    private boolean isArm64Daemon() {
+    private String getDaemonArchitecture() {
         try {
-            String architecture = dockerClient.versionCmd().exec().getArch();
-            return "arm64".equalsIgnoreCase(architecture) || "aarch64".equalsIgnoreCase(architecture);
+            Version version = dockerClient.versionCmd().exec();
+            return version == null ? null : version.getArch();
         } catch (RuntimeException e) {
             // A failed architecture lookup should preserve the original pull failure.
-            return false;
+            return null;
         }
     }
 
