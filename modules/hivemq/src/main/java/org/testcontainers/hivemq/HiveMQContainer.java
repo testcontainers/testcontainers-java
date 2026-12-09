@@ -3,6 +3,7 @@ package org.testcontainers.hivemq;
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import org.apache.commons.io.FileUtils;
 import org.jetbrains.annotations.NotNull;
+import org.rnorth.ducttape.unreliables.Unreliables;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -11,12 +12,16 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
-import org.testcontainers.containers.wait.strategy.WaitStrategy;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
@@ -91,10 +96,20 @@ public class HiveMQContainer extends GenericContainer<HiveMQContainer> {
                     // Resolve the final log level at startup, after container configuration.
                     String level = getEnvMap().get("HIVEMQ_LOG_LEVEL");
                     boolean suppressesInfo = "WARN".equalsIgnoreCase(level) || "ERROR".equalsIgnoreCase(level);
-                    WaitStrategy readiness = suppressesInfo
-                        ? Wait.forListeningPorts(MQTT_PORT)
-                        : Wait.forLogMessage("(.*)Started HiveMQ in(.*)", 1);
-                    readiness.withStartupTimeout(startupTimeout).waitUntilReady(waitStrategyTarget);
+                    if (suppressesInfo) {
+                        InetSocketAddress address = new InetSocketAddress(getHost(), getMqttPort());
+                        int timeout = (int) startupTimeout.toMillis();
+                        Unreliables.retryUntilTrue(
+                            timeout,
+                            TimeUnit.MILLISECONDS,
+                            () -> getRateLimiter().getWhenReady(() -> isMqttReady(address, Math.min(timeout, 1000)))
+                        );
+                    } else {
+                        Wait
+                            .forLogMessage("(.*)Started HiveMQ in(.*)", 1)
+                            .withStartupTimeout(startupTimeout)
+                            .waitUntilReady(waitStrategyTarget);
+                    }
                 }
             }
         );
@@ -126,6 +141,32 @@ public class HiveMQContainer extends GenericContainer<HiveMQContainer> {
         tmpFs.put("/opt/hivemq/log", "rw");
         tmpFs.put("/opt/hivemq/data", "rw");
         withTmpFs(tmpFs);
+    }
+
+    private static boolean isMqttReady(InetSocketAddress address, int timeoutMillis) throws IOException {
+        try (Socket socket = new Socket()) {
+            socket.connect(address, timeoutMillis);
+            socket.setSoTimeout(timeoutMillis);
+            return checkMqttConnection(socket.getInputStream(), socket.getOutputStream());
+        }
+    }
+
+    static boolean checkMqttConnection(InputStream response, OutputStream output) throws IOException {
+        // MQTT 3.1.1 CONNECT with Clean Session, no credentials and an empty client identifier.
+        output.write(new byte[] { 0x10, 12, 0, 4, 'M', 'Q', 'T', 'T', 4, 2, 0, 0, 0, 0 });
+
+        DataInputStream input = new DataInputStream(response);
+        // CONNACK must have a two-byte payload and no existing session.
+        if (input.readUnsignedByte() != 0x20 || input.readUnsignedByte() != 2 || input.readUnsignedByte() != 0) {
+            return false;
+        }
+        int returnCode = input.readUnsignedByte();
+        if (returnCode == 0) {
+            output.write(new byte[] { (byte) 0xE0, 0 });
+            return true;
+        }
+        // A broker that requires credentials can reject anonymous clients while ready.
+        return returnCode == 4 || returnCode == 5;
     }
 
     @Override
