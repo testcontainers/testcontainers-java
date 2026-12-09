@@ -8,8 +8,10 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
 import org.testcontainers.containers.ContainerLaunchException;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
+import org.testcontainers.containers.wait.strategy.WaitStrategy;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
@@ -82,7 +84,20 @@ public class HiveMQContainer extends GenericContainer<HiveMQContainer> {
 
         addExposedPort(MQTT_PORT);
 
-        waitStrategy.withStrategy(Wait.forLogMessage("(.*)Started HiveMQ in(.*)", 1));
+        waitStrategy.withStrategy(
+            new AbstractWaitStrategy() {
+                @Override
+                protected void waitUntilReady() {
+                    // Resolve the final log level at startup, after container configuration.
+                    String level = getEnvMap().get("HIVEMQ_LOG_LEVEL");
+                    boolean suppressesInfo = "WARN".equalsIgnoreCase(level) || "ERROR".equalsIgnoreCase(level);
+                    WaitStrategy readiness = suppressesInfo
+                        ? Wait.forListeningPorts(MQTT_PORT)
+                        : Wait.forLogMessage("(.*)Started HiveMQ in(.*)", 1);
+                    readiness.withStartupTimeout(startupTimeout).waitUntilReady(waitStrategyTarget);
+                }
+            }
+        );
         waitingFor(waitStrategy);
 
         withLogConsumer(outputFrame -> {
