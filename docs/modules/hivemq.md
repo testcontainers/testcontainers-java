@@ -79,7 +79,11 @@ The HiveMQ module also supports testing your own custom extensions.
 
 ### Wait Strategy
 
-The raw HiveMQ module is built to wait for certain startup log messages to signal readiness.
+By default, the module waits for HiveMQ's startup log message. At `WARN` or `ERROR`, HiveMQ suppresses that
+message, so the module sends an anonymous MQTT 3.1.1 CONNECT to port 1883 and waits for a CONNACK.
+A successful connection or an authentication or authorization refusal indicates that the broker is ready.
+Explicit extension waits still require the corresponding extension startup log messages.
+
 Since extensions are loaded dynamically they can be available a short while after the main container has started.
 We therefore provide custom wait conditions for HiveMQ Extensions:
 
