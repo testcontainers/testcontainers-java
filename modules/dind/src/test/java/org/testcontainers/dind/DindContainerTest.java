@@ -14,8 +14,7 @@ class DindContainerTest {
     void shouldStartWithDockerInside() throws Exception {
         try (
             // starting_dind {
-            DindContainer dind = new DindContainer("docker:28.0.1-dind")
-                .withLogConsumer(new Slf4jLogConsumer(log))
+            DindContainer dind = new DindContainer("docker:28.0.1-dind").withLogConsumer(new Slf4jLogConsumer(log))
             //
         ) {
             dind.start();

@@ -35,6 +35,6 @@ public class DindContainer extends GenericContainer<DindContainer> {
         setTmpFsMapping(tmpFsMapping);
 
         setCommand("dockerd", "-H", "tcp://0.0.0.0:" + DEFAULT_DOCKER_DAEMON_PORT_NUMBER, "--tls=false");
-        setWaitStrategy(Wait.forListeningPorts(DEFAULT_DOCKER_DAEMON_PORT_NUMBER));
+        setWaitStrategy(Wait.forHttp("/_ping").forPort(DEFAULT_DOCKER_DAEMON_PORT_NUMBER).forStatusCode(200));
     }
 }
