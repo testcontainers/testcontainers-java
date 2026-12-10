@@ -117,7 +117,7 @@ public class RedpandaContainer extends GenericContainer<RedpandaContainer> {
         cfg.setClassLoaderForTemplateLoading(getClass().getClassLoader(), "testcontainers");
         cfg.setDefaultEncoding("UTF-8");
 
-        copyFileToContainer(getBootstrapFile(cfg), "/etc/redpanda/.bootstrap.yaml");
+        // A separate .bootstrap.yaml would override the cluster defaults set by --mode=dev-container.
         copyFileToContainer(getRedpandaFile(cfg), "/etc/redpanda/redpanda.yaml");
     }
 
@@ -277,23 +277,11 @@ public class RedpandaContainer extends GenericContainer<RedpandaContainer> {
         return this;
     }
 
-    private Transferable getBootstrapFile(Configuration cfg) {
-        Map<String, Object> kafkaApi = new HashMap<>();
-        kafkaApi.put("enableAuthorization", this.enableAuthorization);
-        kafkaApi.put("superusers", this.superusers);
-
-        Map<String, Object> root = new HashMap<>();
-        root.put("kafkaApi", kafkaApi);
-
-        String file = resolveTemplate(cfg, "bootstrap.yaml.ftl", root);
-
-        return Transferable.of(file, 0700);
-    }
-
     private Transferable getRedpandaFile(Configuration cfg) {
         Map<String, Object> kafkaApi = new HashMap<>();
         kafkaApi.put("authenticationMethod", this.authenticationMethod);
         kafkaApi.put("enableAuthorization", this.enableAuthorization);
+        kafkaApi.put("superusers", this.superusers);
         kafkaApi.put("advertisedHost", getHost());
         kafkaApi.put("advertisedPort", getMappedPort(9092));
 
