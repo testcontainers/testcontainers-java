@@ -45,6 +45,26 @@ class RedpandaContainerTest extends AbstractRedpanda {
     }
 
     @Test
+    void shouldPreserveDevContainerDefaults() {
+        try (RedpandaContainer container = new RedpandaContainer("redpandadata/redpanda:v24.3.5")) {
+            container.start();
+
+            Map<String, Object> config = RestAssured
+                .get(container.getAdminAddress() + "/v1/cluster_config")
+                .then()
+                .statusCode(200)
+                .extract()
+                .as(new TypeRef<Map<String, Object>>() {});
+
+            assertThat(config)
+                .as("group_initial_rebalance_delay=%s", config.get("group_initial_rebalance_delay"))
+                .containsEntry("group_initial_rebalance_delay", 0)
+                .containsEntry("group_topic_partitions", 3)
+                .containsEntry("auto_create_topics_enabled", true);
+        }
+    }
+
+    @Test
     void testUsageWithStringImage() throws Exception {
         try (
             // constructorWithVersion {

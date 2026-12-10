@@ -2,6 +2,15 @@
 <#setting boolean_format="c">
 <#setting number_format="c">
 redpanda:
+<#if kafkaApi.superusers?has_content>
+  superusers:
+    <#list kafkaApi.superusers as superuser>
+    - ${superuser}
+    </#list>
+</#if>
+<#if kafkaApi.enableAuthorization>
+  kafka_enable_authorization: true
+</#if>
   admin:
     address: 0.0.0.0
     port: 9644
