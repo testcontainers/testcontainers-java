@@ -2,6 +2,8 @@ package org.testcontainers.containers;
 
 import org.jetbrains.annotations.NotNull;
 import org.testcontainers.containers.wait.strategy.LogMessageWaitStrategy;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
@@ -61,9 +63,11 @@ public class PostgreSQLContainer<SELF extends PostgreSQLContainer<SELF>> extends
         dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME, PGVECTOR_IMAGE_NAME);
 
         this.waitStrategy =
-            new LogMessageWaitStrategy()
-                .withRegEx(".*database system is ready to accept connections.*\\s")
-                .withTimes(2)
+            new WaitAllStrategy()
+                .withStrategy(
+                    new LogMessageWaitStrategy().withRegEx(".*database system is ready to accept connections.*\\s").withTimes(2)
+                )
+                .withStrategy(Wait.forListeningPort())
                 .withStartupTimeout(Duration.of(60, ChronoUnit.SECONDS));
         this.setCommand("postgres", "-c", FSYNC_OFF_OPTION);
 
@@ -149,9 +153,6 @@ public class PostgreSQLContainer<SELF extends PostgreSQLContainer<SELF>> extends
 
     @Override
     protected void waitUntilContainerStarted() {
-        // Same gate as the non-deprecated container: strategy first, then the
-        // JDBC readiness check from JdbcDatabaseContainer. See issue #11981.
         getWaitStrategy().waitUntilReady(this);
-        super.waitUntilContainerStarted();
     }
 }

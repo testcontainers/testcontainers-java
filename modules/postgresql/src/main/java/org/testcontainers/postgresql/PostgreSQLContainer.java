@@ -3,6 +3,7 @@ package org.testcontainers.postgresql;
 import org.jetbrains.annotations.NotNull;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
@@ -50,9 +51,13 @@ public class PostgreSQLContainer extends JdbcDatabaseContainer<PostgreSQLContain
         super(dockerImageName);
         dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME, PGVECTOR_IMAGE_NAME);
 
+        // The ready log line can precede mapped-port reachability (Docker
+        // Desktop, Colima, rootless Docker), so also wait for the port.
+        // Listening-port needs no JDBC driver, unlike a connection check.
         waitingFor(
-            Wait
-                .forLogMessage(".*database system is ready to accept connections.*\\s", 2)
+            new WaitAllStrategy()
+                .withStrategy(Wait.forLogMessage(".*database system is ready to accept connections.*\\s", 2))
+                .withStrategy(Wait.forListeningPort())
                 .withStartupTimeout(Duration.of(60, ChronoUnit.SECONDS))
         );
         setCommand("postgres", "-c", FSYNC_OFF_OPTION);
@@ -139,12 +144,8 @@ public class PostgreSQLContainer extends JdbcDatabaseContainer<PostgreSQLContain
 
     @Override
     protected void waitUntilContainerStarted() {
-        // Run the configured wait strategy first (defaults to the log-output
-        // strategy), then the JDBC readiness gate from JdbcDatabaseContainer:
-        // a real host-side connection running the test query. The log line
-        // alone can precede mapped-port reachability on Docker Desktop/Colima,
-        // giving Connection refused on first connect. See issue #11981.
+        // Strategy only, no JDBC gate: R2DBC-only users may not have the
+        // Postgres JDBC driver on the classpath. See issue #11981.
         getWaitStrategy().waitUntilReady(this);
-        super.waitUntilContainerStarted();
     }
 }
