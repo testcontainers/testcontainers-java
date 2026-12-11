@@ -14,8 +14,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @Slf4j
 enum LocalImagesCache {
@@ -33,10 +31,12 @@ enum LocalImagesCache {
     }
 
     public Optional<ImageData> refreshCache(DockerImageName imageName) {
-        DockerClient dockerClient = DockerClientFactory.instance().client();
-        if (!maybeInitCache(dockerClient)) {
-            // Cache may be stale, trying inspectImageCmd...
+        return refreshCache(DockerClientFactory.instance().client(), imageName);
+    }
 
+    @VisibleForTesting
+    Optional<ImageData> refreshCache(DockerClient dockerClient, DockerImageName imageName) {
+        if (!maybeInitCache(dockerClient)) {
             InspectImageResponse response = null;
             try {
                 response = dockerClient.inspectImageCmd(imageName.asCanonicalNameString()).exec();
@@ -46,6 +46,21 @@ enum LocalImagesCache {
             if (response != null) {
                 ImageData imageData = ImageData.from(response);
                 cache.put(imageName, imageData);
+                if (response.getRepoDigests() != null) {
+                    for (String repoDigest : response.getRepoDigests()) {
+                        if (repoDigest != null && !"<none>@<none>".equals(repoDigest)) {
+                            try {
+                                cache.put(DockerImageName.parse(repoDigest), imageData);
+                            } catch (IllegalArgumentException ignored) {}
+                        }
+                    }
+                }
+                String imageId = response.getId();
+                if (imageId != null) {
+                    try {
+                        indexImageId(imageId, imageData);
+                    } catch (IllegalArgumentException ignored) {}
+                }
                 return Optional.of(imageData);
             } else {
                 cache.remove(imageName);
@@ -56,7 +71,19 @@ enum LocalImagesCache {
         return Optional.ofNullable(cache.get(imageName));
     }
 
-    private synchronized boolean maybeInitCache(DockerClient dockerClient) {
+    private void indexImageId(String imageId, ImageData imageData) {
+        cache.put(DockerImageName.parse(imageId), imageData);
+        String unprefixedImageId = imageId.startsWith("sha256:") ? imageId.substring("sha256:".length()) : imageId;
+        if (!unprefixedImageId.equals(imageId)) {
+            cache.put(DockerImageName.parse(unprefixedImageId), imageData);
+        }
+        if (unprefixedImageId.length() >= 12) {
+            cache.put(DockerImageName.parse(unprefixedImageId.substring(0, 12)), imageData);
+        }
+    }
+
+    @VisibleForTesting
+    synchronized boolean maybeInitCache(DockerClient dockerClient) {
         if (!initialized.compareAndSet(false, true)) {
             return false;
         }
@@ -72,20 +99,40 @@ enum LocalImagesCache {
 
     private void populateFromList(List<Image> images) {
         for (Image image : images) {
-            String[] repoTags = image.getRepoTags();
-            if (repoTags == null) {
-                log.debug("repoTags is null, skipping image: {}", image);
-                continue;
+            ImageData imageData = ImageData.from(image);
+
+            if (image.getRepoTags() != null) {
+                for (String repoTag : image.getRepoTags()) {
+                    if (repoTag != null && !"<none>:<none>".equals(repoTag)) {
+                        try {
+                            cache.put(DockerImageName.parse(repoTag), imageData);
+                        } catch (IllegalArgumentException e) {
+                            log.debug("Failed to parse repoTag: {}", repoTag, e);
+                        }
+                    }
+                }
             }
 
-            cache.putAll(
-                Stream
-                    .of(repoTags)
-                    // Protection against some edge case where local image repository tags end up with duplicates
-                    // making toMap crash at merge time.
-                    .distinct()
-                    .collect(Collectors.toMap(DockerImageName::new, it -> ImageData.from(image)))
-            );
+            if (image.getRepoDigests() != null) {
+                for (String repoDigest : image.getRepoDigests()) {
+                    if (repoDigest != null && !"<none>@<none>".equals(repoDigest)) {
+                        try {
+                            cache.put(DockerImageName.parse(repoDigest), imageData);
+                        } catch (IllegalArgumentException e) {
+                            log.debug("Failed to parse repoDigest: {}", repoDigest, e);
+                        }
+                    }
+                }
+            }
+
+            String imageId = image.getId();
+            if (imageId != null) {
+                try {
+                    indexImageId(imageId, imageData);
+                } catch (IllegalArgumentException e) {
+                    log.debug("Failed to parse image id: {}", imageId, e);
+                }
+            }
         }
     }
 }
