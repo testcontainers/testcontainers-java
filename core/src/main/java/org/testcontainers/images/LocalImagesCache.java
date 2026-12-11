@@ -31,7 +31,11 @@ enum LocalImagesCache {
     }
 
     public Optional<ImageData> refreshCache(DockerImageName imageName) {
-        DockerClient dockerClient = DockerClientFactory.instance().client();
+        return refreshCache(DockerClientFactory.instance().client(), imageName);
+    }
+
+    @VisibleForTesting
+    Optional<ImageData> refreshCache(DockerClient dockerClient, DockerImageName imageName) {
         if (!maybeInitCache(dockerClient)) {
             InspectImageResponse response = null;
             try {
@@ -54,10 +58,7 @@ enum LocalImagesCache {
                 String imageId = response.getId();
                 if (imageId != null) {
                     try {
-                        cache.put(DockerImageName.parse(imageId), imageData);
-                        if (imageId.startsWith("sha256:")) {
-                            cache.put(DockerImageName.parse(imageId.substring(7)), imageData);
-                        }
+                        indexImageId(imageId, imageData);
                     } catch (IllegalArgumentException ignored) {}
                 }
                 return Optional.of(imageData);
@@ -68,6 +69,17 @@ enum LocalImagesCache {
         }
 
         return Optional.ofNullable(cache.get(imageName));
+    }
+
+    private void indexImageId(String imageId, ImageData imageData) {
+        cache.put(DockerImageName.parse(imageId), imageData);
+        String unprefixedImageId = imageId.startsWith("sha256:") ? imageId.substring("sha256:".length()) : imageId;
+        if (!unprefixedImageId.equals(imageId)) {
+            cache.put(DockerImageName.parse(unprefixedImageId), imageData);
+        }
+        if (unprefixedImageId.length() >= 12) {
+            cache.put(DockerImageName.parse(unprefixedImageId.substring(0, 12)), imageData);
+        }
     }
 
     @VisibleForTesting
@@ -116,10 +128,7 @@ enum LocalImagesCache {
             String imageId = image.getId();
             if (imageId != null) {
                 try {
-                    cache.put(DockerImageName.parse(imageId), imageData);
-                    if (imageId.startsWith("sha256:")) {
-                        cache.put(DockerImageName.parse(imageId.substring(7)), imageData);
-                    }
+                    indexImageId(imageId, imageData);
                 } catch (IllegalArgumentException e) {
                     log.debug("Failed to parse image id: {}", imageId, e);
                 }
