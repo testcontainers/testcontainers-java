@@ -6,16 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.github.dockerjava.api.command.InspectContainerResponse;
+import com.github.dockerjava.api.model.AccessMode;
+import com.github.dockerjava.api.model.Bind;
+import com.github.dockerjava.api.model.HostConfig;
+import com.github.dockerjava.api.model.SELContext;
+import com.github.dockerjava.api.model.Volume;
 import lombok.SneakyThrows;
 import org.apache.commons.io.IOUtils;
-import org.testcontainers.containers.BindMode;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Testcontainers implementation for K3S
@@ -28,18 +36,30 @@ public class K3sContainer extends GenericContainer<K3sContainer> {
 
     public static int RANCHER_WEBHOOK_PORT = 8443;
 
+    private static final String CGROUP_FS_PATH = "/sys/fs/cgroup";
+
     private String kubeConfigYaml;
 
+    private boolean privateCgroupNamespace = false;
+
+    @SuppressWarnings("resource")
     public K3sContainer(DockerImageName dockerImageName) {
         super(dockerImageName);
         dockerImageName.assertCompatibleWith(DockerImageName.parse("rancher/k3s"));
 
         addExposedPorts(KUBE_SECURE_PORT, RANCHER_WEBHOOK_PORT);
         setPrivilegedMode(true);
-        withCreateContainerCmdModifier(it -> {
-            it.getHostConfig().withCgroupnsMode("host");
+        withCreateContainerCmdModifier(cmd -> {
+            HostConfig hostConfig = Objects.requireNonNull(cmd.getHostConfig());
+            if (privateCgroupNamespace) {
+                // k3s only moves itself out of the root cgroup of the namespace when it runs as PID 1
+                hostConfig.withCgroupnsMode("private").withInit(false);
+            } else {
+                List<Bind> binds = new ArrayList<>(Arrays.asList(hostConfig.getBinds()));
+                binds.add(new Bind(CGROUP_FS_PATH, new Volume(CGROUP_FS_PATH), AccessMode.rw, SELContext.shared));
+                hostConfig.withCgroupnsMode("host").withBinds(binds);
+            }
         });
-        addFileSystemBind("/sys/fs/cgroup", "/sys/fs/cgroup", BindMode.READ_WRITE);
 
         Map<String, String> tmpFsMapping = new HashMap<>();
         tmpFsMapping.put("/run", "");
@@ -48,6 +68,26 @@ public class K3sContainer extends GenericContainer<K3sContainer> {
 
         setCommand("server", "--disable=traefik", "--tls-san=" + this.getHost());
         setWaitStrategy(Wait.forLogMessage(".*Node controller sync successful.*", 1));
+    }
+
+    /**
+     * Runs k3s in a private cgroup namespace, without mounting the cgroup filesystem of the Docker host.
+     * <p>
+     * By default, k3s creates the cgroups of its pods at the root of the cgroup hierarchy of the Docker host. K3s
+     * containers on the same Docker host then share them, and their kubelets remove each other's pods. With a private
+     * cgroup namespace, each cluster keeps its cgroups under its own container, so CPU and memory limits of the
+     * container also apply to its pods.
+     * <p>
+     * k3s moves itself out of the root cgroup of the namespace only when it runs as PID 1 of the container and outside
+     * a user namespace, which needs k3s v1.22.2+k3s2 or later (v1.21.5+k3s2 or later on the 1.21 line). Without that,
+     * for example with older k3s versions or with images that start k3s from a wrapper script, the kubelet fails to
+     * start.
+     *
+     * @return this
+     */
+    public K3sContainer withPrivateCgroupNamespace() {
+        this.privateCgroupNamespace = true;
+        return self();
     }
 
     @Override

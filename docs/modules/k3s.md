@@ -26,6 +26,19 @@ This may be used with Kubernetes clients - e.g. for the [official Java client](c
 [Fabric8 Kubernetes client](../../modules/k3s/src/test/java/org/testcontainers/k3s/Fabric8K3sContainerTest.java) inside_block:connecting_with_fabric8
 <!--/codeinclude-->
 
+### Running several K3s containers on the same Docker host
+
+By default, k3s creates the cgroups of its pods at the root of the cgroup hierarchy of the Docker host.
+K3s containers on the same Docker host then share them, and their kubelets remove each other's pods.
+`withPrivateCgroupNamespace()` keeps the cgroups of each cluster under its own container, so CPU and memory limits
+of the container also apply to its pods.
+It requires k3s v1.22.2+k3s2 or later (v1.21.5+k3s2 or later on the 1.21 line), running as PID 1 of the container:
+images that start k3s from a wrapper script fail to start the kubelet in a private cgroup namespace.
+
+<!--codeinclude-->
+[Private cgroup namespace](../../modules/k3s/src/test/java/org/testcontainers/k3s/PrivateCgroupNamespaceK3sContainerTest.java) inside_block:private_cgroup_namespace
+<!--/codeinclude-->
+
 ## Known limitations
 
 !!! warning
@@ -37,6 +50,9 @@ This may be used with Kubernetes clients - e.g. for the [official Java client](c
 
     * You may experience PKIX exceptions when trying to use a configured Fabric8 client. This is down to newer distributions of k3s issuing elliptic curve keys.
     This can be fixed by adding [BouncyCastle PKI library](https://mvnrepository.com/artifact/org.bouncycastle/bcpkix-jdk15on) to your classpath.
+
+    * By default, K3s containers on the same Docker host share the cgroups of their pods, and their kubelets remove each other's pods.
+    See [Running several K3s containers on the same Docker host](#running-several-k3s-containers-on-the-same-docker-host).
 
 ## Adding this module to your project dependencies
 
