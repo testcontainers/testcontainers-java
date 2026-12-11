@@ -54,7 +54,7 @@ jobs:
       matrix:
         java: [ '17', '21' ]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
         with:
           java-version: ${{ matrix.java }}
@@ -69,7 +69,7 @@ jobs:
     permissions:
       checks: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - name: Setup Testcontainers Cloud Client
         uses: atomicjar/testcontainers-cloud-setup-action@main
@@ -88,7 +88,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - id: set-matrix
         env:
@@ -96,10 +96,18 @@ jobs:
           # we should not push empty results to the cache
           READ_ONLY_REMOTE_GRADLE_CACHE: true
         run: |
-          set -o pipefail
-          TASKS=$(./gradlew --no-daemon --parallel -q testMatrix | jq 'del(.[] | select(. == ":testcontainers:check" or startswith(":docs:")))' --compact-output)
-          echo $TASKS
-          echo "matrix={\"gradle_args\":$TASKS}" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          MATRIX_FILE="$RUNNER_TEMP/test-matrix.json"
+          ./gradlew --no-daemon --parallel -q testMatrix -PtestMatrixOutput="$MATRIX_FILE"
+          TASKS=$(jq --compact-output --exit-status '
+            if type == "array" and length > 0 and all(.[]; type == "string" and startswith(":"))
+            then map(select(. != ":testcontainers:check" and (startswith(":docs:") | not)))
+            else error("testMatrix output must be a non-empty array of Gradle task paths")
+            end
+            | if length > 0 then . else error("testMatrix produced no core Gradle tasks") end
+          ' "$MATRIX_FILE")
+          echo "$TASKS"
+          printf 'matrix={"gradle_args":%s}\n' "$TASKS" >> "$GITHUB_OUTPUT"
   check:
     needs: [find_gradle_jobs]
     strategy:
@@ -109,7 +117,7 @@ jobs:
     permissions:
       checks: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - name: Build and test with Gradle (${{matrix.gradle_args}})
         run: |
@@ -122,7 +130,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - id: set-matrix
         working-directory: ./examples/
@@ -131,9 +139,17 @@ jobs:
           # we should not push empty results to the cache
           READ_ONLY_REMOTE_GRADLE_CACHE: true
         run: |
-          TASKS=$(./gradlew --no-daemon --parallel -q testMatrix)
-          echo $TASKS
-          echo "matrix={\"gradle_args\":$TASKS}" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          MATRIX_FILE="$RUNNER_TEMP/examples-test-matrix.json"
+          ./gradlew --no-daemon --parallel -q testMatrix -PtestMatrixOutput="$MATRIX_FILE"
+          TASKS=$(jq --compact-output --exit-status '
+            if type == "array" and length > 0 and all(.[]; type == "string" and startswith(":"))
+            then .
+            else error("testMatrix output must be a non-empty array of Gradle task paths")
+            end
+          ' "$MATRIX_FILE")
+          echo "$TASKS"
+          printf 'matrix={"gradle_args":%s}\n' "$TASKS" >> "$GITHUB_OUTPUT"
   check_examples:
     needs: [find_examples_jobs]
     strategy:
@@ -143,7 +159,7 @@ jobs:
     permissions:
       checks: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - name: Build and test Examples with Gradle (${{matrix.gradle_args}})
         working-directory: ./examples/
@@ -157,7 +173,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - id: set-matrix
         env:
@@ -165,10 +181,18 @@ jobs:
           # we should not push empty results to the cache
           READ_ONLY_REMOTE_GRADLE_CACHE: true
         run: |
-          set -o pipefail
-          TASKS=$(./gradlew --no-daemon --parallel -q testMatrix | jq 'map(select(startswith(":docs:")))' --compact-output)
-          echo $TASKS
-          echo "matrix={\"gradle_args\":$TASKS}" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          MATRIX_FILE="$RUNNER_TEMP/docs-test-matrix.json"
+          ./gradlew --no-daemon --parallel -q testMatrix -PtestMatrixOutput="$MATRIX_FILE"
+          TASKS=$(jq --compact-output --exit-status '
+            if type == "array" and length > 0 and all(.[]; type == "string" and startswith(":"))
+            then map(select(startswith(":docs:")))
+            else error("testMatrix output must be a non-empty array of Gradle task paths")
+            end
+            | if length > 0 then . else error("testMatrix produced no docs Gradle tasks") end
+          ' "$MATRIX_FILE")
+          echo "$TASKS"
+          printf 'matrix={"gradle_args":%s}\n' "$TASKS" >> "$GITHUB_OUTPUT"
   check_docs_examples:
     needs: [find_docs_examples_jobs]
     strategy:
@@ -178,7 +202,7 @@ jobs:
     permissions:
       checks: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
       - name: Build and test with Gradle (${{matrix.gradle_args}})
         run: |
