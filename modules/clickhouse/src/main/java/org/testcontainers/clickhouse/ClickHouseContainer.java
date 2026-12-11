@@ -111,6 +111,12 @@ public class ClickHouseContainer extends JdbcDatabaseContainer<ClickHouseContain
         return "http://" + getHost() + ":" + getMappedPort(HTTP_PORT);
     }
 
+    /**
+     * Returns a JDBC URL for connecting to ClickHouse through the MySQL wire protocol,
+     * e.g. {@code jdbc:mysql://host:port/database}.
+     *
+     * @return a MySQL-protocol JDBC URL using the mapped MySQL port
+     */
     public String getMysqlJdbcUrl() {
         return (
             "jdbc:mysql://" +
@@ -123,22 +129,48 @@ public class ClickHouseContainer extends JdbcDatabaseContainer<ClickHouseContain
         );
     }
 
+    /**
+     * Returns the mapped port of the ClickHouse HTTP interface.
+     *
+     * @return the mapped HTTP port
+     */
     public Integer getHttpPort() {
         return getMappedPort(HTTP_PORT);
     }
 
+    /**
+     * Returns the mapped port of the ClickHouse native protocol interface.
+     *
+     * @return the mapped native port
+     */
     public Integer getNativePort() {
         return getMappedPort(NATIVE_PORT);
     }
 
+    /**
+     * Returns the mapped port of the ClickHouse MySQL wire protocol interface.
+     *
+     * @return the mapped MySQL port
+     */
     public Integer getMysqlPort() {
         return getMappedPort(MYSQL_PORT);
     }
 
+    /**
+     * Returns the mapped port of the ClickHouse PostgreSQL wire protocol interface.
+     *
+     * @return the mapped PostgreSQL port
+     */
     public Integer getPostgresqlPort() {
         return getMappedPort(POSTGRESQL_PORT);
     }
 
+    /**
+     * Returns a JDBC URL for connecting to ClickHouse through the PostgreSQL wire protocol,
+     * e.g. {@code jdbc:postgresql://host:port/database}.
+     *
+     * @return a PostgreSQL-protocol JDBC URL using the mapped PostgreSQL port
+     */
     public String getPostgresqlJdbcUrl() {
         return (
             "jdbc:postgresql://" +
