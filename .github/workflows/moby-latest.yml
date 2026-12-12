@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [ base, cgroupfs, userbus ]
+        variant: [ userbus, userbus-delegate ]
     name: "Rootless experiment ${{ matrix.variant }}"
     runs-on: ubuntu-22.04
     continue-on-error: true
@@ -29,14 +29,20 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
 
-      - name: Start user systemd instance
-        if: matrix.variant == 'userbus'
+      - name: Delegate all cgroup controllers to user systemd
+        if: matrix.variant == 'userbus-delegate'
         run: |
           set -x
-          sudo loginctl enable-linger "$(id -un)"
-          for i in $(seq 1 30); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
-          ls -la "/run/user/$(id -u)"
-          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+          sudo mkdir -p /etc/systemd/system/user@.service.d
+          printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+          sudo systemctl daemon-reload
+          sudo systemctl restart "user@$(id -u).service"
+          for i in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+
+      - name: Point rootless Docker at the user D-Bus
+        run: echo "DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR}/bus" >> "$GITHUB_ENV"
 
       - name: Install rootless Docker
         id: setup_docker
@@ -45,7 +51,6 @@ jobs:
           version: latest
           channel: stable
           rootless: true
-          daemon-config: ${{ matrix.variant == 'cgroupfs' && '{"exec-opts":["native.cgroupdriver=cgroupfs"]}' || '' }}
 
       - name: Diagnostics
         continue-on-error: true
@@ -60,20 +65,9 @@ jobs:
           systemctl status "user@$(id -u).service" --no-pager || true
           pid=$(cat "$HOME"/setup-docker-action/run-*/docker.pid)
           tr '\0' '\n' < /proc/$pid/environ | grep -E 'XDG|DBUS' || true
-          docker info --format '{{.CgroupDriver}} {{.SecurityOptions}}'
+          docker info
           docker run --rm alpine:3.20 echo rootless-docker-run-works || true
           tail -n 30 "$HOME"/setup-docker-action/run-*/dockerd.log || true
-
-      - name: GenericContainerRuleTest without DOCKER_HOST (like ci-rootless.yml)
-        if: matrix.variant == 'base'
-        continue-on-error: true
-        run: |
-          docker -H unix:///var/run/docker.sock image prune -af > /dev/null
-          ./gradlew --no-daemon testcontainers:test --tests '*GenericContainerRuleTest' -Dorg.gradle.caching=false
-          echo "== images on ROOTFUL /var/run/docker.sock =="
-          docker -H unix:///var/run/docker.sock images
-          echo "== images on ROOTLESS daemon =="
-          docker images
 
       - name: Core tests against rootless daemon
         run: ./gradlew cleanTest --no-daemon --continue testcontainers:test -Dorg.gradle.caching=false
