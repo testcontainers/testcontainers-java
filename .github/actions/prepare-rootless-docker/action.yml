@@ -16,7 +16,23 @@ runs:
         sudo mkdir -p /etc/systemd/system/user@.service.d
         printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
         sudo systemctl daemon-reload
-        sudo systemctl restart "user@$(id -u).service"
+        unit="user@$(id -u).service"
+        # The user manager may still be starting at the beginning of a job, and restarting it then can fail.
+        for attempt in 1 2 3; do
+          for i in $(seq 1 30); do
+            [ "$(systemctl show "$unit" -p ActiveState --value)" = active ] && break
+            sleep 1
+          done
+          if sudo systemctl restart "$unit"; then
+            break
+          fi
+          sudo journalctl -u "$unit" -b --no-pager | tail -n 30
+          sudo systemctl reset-failed "$unit" || true
+          if [ "$attempt" = 3 ]; then
+            exit 1
+          fi
+          sleep 5
+        done
         for i in $(seq 1 30); do
           [ -S "/run/user/$(id -u)/bus" ] && break
           sleep 1
