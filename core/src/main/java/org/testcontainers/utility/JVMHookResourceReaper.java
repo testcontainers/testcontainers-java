@@ -1,6 +1,5 @@
 package org.testcontainers.utility;
 
-import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.model.Container;
 import com.github.dockerjava.api.model.Image;
 import com.github.dockerjava.api.model.PruneType;
@@ -16,14 +15,6 @@ import java.util.Map;
  */
 @Slf4j
 class JVMHookResourceReaper extends ResourceReaper {
-
-    JVMHookResourceReaper() {
-        super();
-    }
-
-    JVMHookResourceReaper(DockerClient dockerClient) {
-        super(dockerClient);
-    }
 
     @Override
     public void init() {
@@ -41,7 +32,7 @@ class JVMHookResourceReaper extends ResourceReaper {
         }
     }
 
-    void prune(PruneType pruneType, List<Map.Entry<String, String>> filters) {
+    private void prune(PruneType pruneType, List<Map.Entry<String, String>> filters) {
         String[] labels = filters
             .stream()
             .filter(it -> "label".equals(it.getKey()))

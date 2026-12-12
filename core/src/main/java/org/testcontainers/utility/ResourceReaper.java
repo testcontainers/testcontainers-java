@@ -57,7 +57,7 @@ public class ResourceReaper {
 
     private static ResourceReaper instance;
 
-    final DockerClient dockerClient;
+    final DockerClient dockerClient = DockerClientFactory.lazyClient();
 
     private Map<String, String> registeredContainers = new ConcurrentHashMap<>();
 
@@ -70,13 +70,7 @@ public class ResourceReaper {
     /**
      * Internal constructor to avoid custom implementations
      */
-    ResourceReaper() {
-        this(DockerClientFactory.lazyClient());
-    }
-
-    ResourceReaper(DockerClient dockerClient) {
-        this.dockerClient = dockerClient;
-    }
+    ResourceReaper() {}
 
     public static synchronized ResourceReaper instance() {
         if (instance == null) {
