@@ -52,8 +52,9 @@ jobs:
         uses: docker/setup-docker-action@v5
         with:
           rootless: true
-          # Testcontainers doesn't read Docker contexts. Without DOCKER_HOST it falls back to the
-          # runner's rootful /var/run/docker.sock, and this job wouldn't test rootless Docker at all.
+          # The action's socket isn't in a location RootlessDockerClientProviderStrategy probes, and the
+          # environment strategy only applies with an explicit DOCKER_HOST, so without it the strategy order
+          # lands on UnixSocketClientProviderStrategy and the runner's rootful /var/run/docker.sock.
           set-host: true
       - uses: ./.github/actions/setup-build
       - name: Build with Gradle
