@@ -105,6 +105,7 @@ public class WaitingConsumer extends BaseConsumer<WaitingConsumer> {
                     Thread.sleep(10L);
                 }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 throw new RuntimeException(e);
             }
         }
@@ -151,6 +152,7 @@ public class WaitingConsumer extends BaseConsumer<WaitingConsumer> {
                     Thread.sleep(10L);
                 }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 throw new RuntimeException(e);
             }
         }

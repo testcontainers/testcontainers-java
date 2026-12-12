@@ -184,7 +184,10 @@ public class RemoteDockerImage extends LazyFuture<String> {
 
         try {
             return getImageName().asCanonicalNameString();
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return e.getMessage();
+        } catch (ExecutionException e) {
             return e.getMessage();
         }
     }

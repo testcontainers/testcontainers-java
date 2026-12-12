@@ -102,6 +102,7 @@ class RyukResourceReaper extends ResourceReaper {
                                             ResourceReaper.DEATH_NOTE.wait(1_000);
                                             continue;
                                         } catch (InterruptedException e) {
+                                            Thread.currentThread().interrupt();
                                             throw new RuntimeException(e);
                                         }
                                     }
