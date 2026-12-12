@@ -143,8 +143,12 @@ public class RemoteDockerImage extends LazyFuture<String> {
                 pullImage(pullImageCmd, logger);
                 dockerImageName.set(imageName.asCanonicalNameString());
                 return true;
-            } catch (InterruptedException | InternalServerErrorException e) {
-                // these classes of exception often relate to timeout/connection errors so should be retried
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                lastFailure.set(e);
+                throw new RuntimeException("Interrupted while pulling image: " + imageName, e);
+            } catch (InternalServerErrorException e) {
+                // this class of exception often relates to timeout/connection errors so should be retried
                 lastFailure.set(e);
                 logger.warn(
                     "Retrying pull for image: {} ({}s remaining)",
@@ -184,7 +188,10 @@ public class RemoteDockerImage extends LazyFuture<String> {
 
         try {
             return getImageName().asCanonicalNameString();
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return e.getMessage();
+        } catch (ExecutionException e) {
             return e.getMessage();
         }
     }

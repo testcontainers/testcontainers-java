@@ -22,6 +22,7 @@ public class LogToStringContainerCallback extends ResultCallback.Adapter<Frame> 
         try {
             awaitCompletion();
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new RuntimeException(e);
         }
         return log.toString();
