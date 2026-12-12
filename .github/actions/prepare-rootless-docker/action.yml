@@ -1,0 +1,27 @@
+name: Prepare rootless Docker
+description: >
+  Prepares a GitHub-hosted Ubuntu runner for docker/setup-docker-action with rootless: true.
+  Rootless Docker uses the systemd cgroup driver, so runc has to reach the runner user's systemd over D-Bus.
+  setup-docker-action points XDG_RUNTIME_DIR at its own directory, so runc can't find the user bus and every
+  container fails to start with "unable to start unit ... Interactive authentication required".
+  This action exports DBUS_SESSION_BUS_ADDRESS for the user bus and delegates all cgroup controllers
+  (by default only memory and pids are delegated, so CPU limits such as `--cpus` are rejected).
+  See https://docs.docker.com/engine/security/rootless/troubleshoot/
+runs:
+  using: "composite"
+  steps:
+    - name: Delegate cgroup controllers to the user's systemd
+      shell: bash
+      run: |
+        sudo mkdir -p /etc/systemd/system/user@.service.d
+        printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+        sudo systemctl daemon-reload
+        sudo systemctl restart "user@$(id -u).service"
+        for i in $(seq 1 30); do
+          [ -S "/run/user/$(id -u)/bus" ] && break
+          sleep 1
+        done
+        cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+    - name: Point rootless Docker at the user's D-Bus
+      shell: bash
+      run: echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"

@@ -1,6 +1,5 @@
 name: Tests against recent Docker engine releases
 
-# TEMPORARY EXPERIMENT (rootless investigation), will be reverted before the PR is opened.
 on:
   workflow_dispatch:
     inputs:
@@ -17,60 +16,53 @@ env:
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
 
 jobs:
-  rootless_experiment:
+  test_docker:
     strategy:
-      fail-fast: false
       matrix:
-        variant: [ userbus, userbus-delegate ]
-    name: "Rootless experiment ${{ matrix.variant }}"
+        include:
+          - { install-docker-type: "STABLE", version: "${{ inputs.version }}", channel: stable, rootless: false }
+          - { install-docker-type: "ROOTLESS", version: "${{ inputs.version }}", channel: stable, rootless: true }
+          - { install-docker-type: "ROOTFUL", version: edge, channel: test, rootless: false }
+    name: "Core tests using Docker ${{ matrix.install-docker-type }} (channel ${{ matrix.channel }})"
     runs-on: ubuntu-22.04
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
 
-      - name: Delegate all cgroup controllers to user systemd
-        if: matrix.variant == 'userbus-delegate'
-        run: |
-          set -x
-          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
-          sudo mkdir -p /etc/systemd/system/user@.service.d
-          printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
-          sudo systemctl daemon-reload
-          sudo systemctl restart "user@$(id -u).service"
-          for i in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
-          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+      - name: Prepare rootless Docker
+        if: matrix.rootless
+        uses: ./.github/actions/prepare-rootless-docker
 
-      - name: Point rootless Docker at the user D-Bus
-        run: echo "DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR}/bus" >> "$GITHUB_ENV"
-
-      - name: Install rootless Docker
+      - name: Install Stable Docker
         id: setup_docker
         uses: docker/setup-docker-action@v5
         with:
-          version: latest
-          channel: stable
-          rootless: true
+          version: ${{ matrix.version }}
+          channel: ${{ matrix.channel }}
+          rootless: ${{ matrix.rootless }}
 
-      - name: Diagnostics
-        continue-on-error: true
-        run: |
-          set -x
-          id
-          env | grep -E 'XDG|DBUS' || true
-          ls -la /run/user/ "/run/user/$(id -u)" || true
-          loginctl list-sessions || true
-          loginctl show-user "$(id -un)" || true
-          systemctl --user show-environment || true
-          systemctl status "user@$(id -u).service" --no-pager || true
-          pid=$(cat "$HOME"/setup-docker-action/run-*/docker.pid)
-          tr '\0' '\n' < /proc/$pid/environ | grep -E 'XDG|DBUS' || true
-          docker info
-          docker run --rm alpine:3.20 echo rootless-docker-run-works || true
-          tail -n 30 "$HOME"/setup-docker-action/run-*/dockerd.log || true
+      - name: Check Docker version
+        run: docker version
 
-      - name: Core tests against rootless daemon
-        run: ./gradlew cleanTest --no-daemon --continue testcontainers:test -Dorg.gradle.caching=false
+      - name: Build with Gradle
+        run: ./gradlew cleanTest --no-daemon --continue --scan -Dscan.tag.DOCKER_${{ matrix.install-docker-type }} testcontainers:test -Dorg.gradle.caching=false
         env:
           DOCKER_HOST: ${{steps.setup_docker.outputs.sock}}
       - uses: ./.github/actions/setup-junit-report
+
+      - name: Notify to Slack on failures
+        if: failure()
+        id: slack
+        uses: slackapi/slack-github-action@v4.0.0
+        with:
+          payload: |
+            {
+              "tc_project": "testcontainers-java",
+              "tc_docker_install_type": "${{ matrix.install-docker-type }}",
+              "tc_github_action_url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}",
+              "tc_github_action_status": "FAILED",
+              "tc_slack_channel_id": "${{ secrets.SLACK_DOCKER_LATEST_CHANNEL_ID }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DOCKER_LATEST_WEBHOOK }}
