@@ -47,10 +47,14 @@ jobs:
       checks: write
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare-rootless-docker
       - name: Setup rootless Docker
         uses: docker/setup-docker-action@v5
         with:
           rootless: true
+          # Testcontainers doesn't read Docker contexts. Without DOCKER_HOST it falls back to the
+          # runner's rootful /var/run/docker.sock, and this job wouldn't test rootless Docker at all.
+          set-host: true
       - uses: ./.github/actions/setup-build
       - name: Build with Gradle
         run: ./gradlew --no-daemon --scan testcontainers:test --tests '*GenericContainerRuleTest'

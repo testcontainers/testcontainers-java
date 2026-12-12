@@ -30,6 +30,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
 
+      - name: Prepare rootless Docker
+        if: matrix.rootless
+        uses: ./.github/actions/prepare-rootless-docker
+
       - name: Install Stable Docker
         id: setup_docker
         uses: docker/setup-docker-action@v5
