@@ -17,7 +17,8 @@ runs:
         printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
         sudo systemctl daemon-reload
         unit="user@$(id -u).service"
-        # The user manager may still be starting at the beginning of a job, and restarting it then can fail.
+        # Restarting the user manager right after it stopped can fail with status=219/CGROUP while its old
+        # cgroup is still being cleaned up, so wait for it to be active and retry.
         for attempt in 1 2 3; do
           for i in $(seq 1 30); do
             [ "$(systemctl show "$unit" -p ActiveState --value)" = active ] && break
