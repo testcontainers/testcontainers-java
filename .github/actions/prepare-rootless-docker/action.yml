@@ -7,6 +7,7 @@ description: >
   This action exports DBUS_SESSION_BUS_ADDRESS for the user bus and delegates all cgroup controllers
   (by default only memory and pids are delegated, so CPU limits such as `--cpus` are rejected).
   See https://docs.docker.com/engine/security/rootless/troubleshoot/
+  Workaround: ideally docker/setup-docker-action would pass the user bus through itself; drop the D-Bus step once it does.
 runs:
   using: "composite"
   steps:
