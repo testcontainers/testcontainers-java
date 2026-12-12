@@ -38,6 +38,11 @@ runs:
           [ -S "/run/user/$(id -u)/bus" ] && break
           sleep 1
         done
+        if [ ! -S "/run/user/$(id -u)/bus" ]; then
+          echo "::error::User D-Bus socket /run/user/$(id -u)/bus did not appear after restarting $unit"
+          systemctl status "$unit" --no-pager || true
+          exit 1
+        fi
         cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
     - name: Point rootless Docker at the user's D-Bus
       shell: bash
