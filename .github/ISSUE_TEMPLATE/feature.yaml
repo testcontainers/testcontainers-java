@@ -25,6 +25,7 @@ body:
         - Couchbase
         - Databend
         - DB2
+        - DinD
         - Dynalite
         - Elasticsearch
         - GCloud

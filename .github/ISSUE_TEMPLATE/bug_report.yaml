@@ -25,6 +25,7 @@ body:
         - CrateDB
         - Databend
         - DB2
+        - DinD
         - Dynalite
         - Elasticsearch
         - GCloud
