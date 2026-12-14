@@ -1,6 +1,7 @@
 package org.testcontainers.lifecycle;
 
 import lombok.experimental.UtilityClass;
+import org.testcontainers.utility.ThreadFactoryCustomizers;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -18,16 +19,18 @@ import java.util.stream.StreamSupport;
 public class Startables {
 
     private static final Executor EXECUTOR = Executors.newCachedThreadPool(
-        new ThreadFactory() {
-            private final AtomicLong COUNTER = new AtomicLong(0);
+        ThreadFactoryCustomizers.customize(
+            new ThreadFactory() {
+                private final AtomicLong COUNTER = new AtomicLong(0);
 
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread thread = new Thread(r, "testcontainers-lifecycle-" + COUNTER.getAndIncrement());
-                thread.setDaemon(true);
-                return thread;
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread thread = new Thread(r, "testcontainers-lifecycle-" + COUNTER.getAndIncrement());
+                    thread.setDaemon(true);
+                    return thread;
+                }
             }
-        }
+        )
     );
 
     /**

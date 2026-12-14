@@ -3,6 +3,7 @@ package org.testcontainers.containers.wait.strategy;
 import lombok.NonNull;
 import org.rnorth.ducttape.ratelimits.RateLimiter;
 import org.rnorth.ducttape.ratelimits.RateLimiterBuilder;
+import org.testcontainers.utility.ThreadFactoryCustomizers;
 
 import java.time.Duration;
 import java.util.Set;
@@ -15,16 +16,18 @@ import java.util.concurrent.atomic.AtomicLong;
 public abstract class AbstractWaitStrategy implements WaitStrategy {
 
     static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(
-        new ThreadFactory() {
-            private final AtomicLong COUNTER = new AtomicLong(0);
+        ThreadFactoryCustomizers.customize(
+            new ThreadFactory() {
+                private final AtomicLong COUNTER = new AtomicLong(0);
 
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread thread = new Thread(r, "testcontainers-wait-" + COUNTER.getAndIncrement());
-                thread.setDaemon(true);
-                return thread;
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread thread = new Thread(r, "testcontainers-wait-" + COUNTER.getAndIncrement());
+                    thread.setDaemon(true);
+                    return thread;
+                }
             }
-        }
+        )
     );
 
     private static final RateLimiter DOCKER_CLIENT_RATE_LIMITER = RateLimiterBuilder
