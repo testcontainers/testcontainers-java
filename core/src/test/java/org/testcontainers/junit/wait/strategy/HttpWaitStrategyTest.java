@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Tests for {@link HttpWaitStrategy}.
@@ -52,10 +53,16 @@ class HttpWaitStrategyTest extends AbstractWaitStrategyTest<HttpWaitStrategy> {
         ) {
             waitUntilReadyAndSucceed(container);
 
-            String logs = container.getLogs();
-
-            assertThat(logs).contains("foo: bar");
-            assertThat(logs).contains("baz: boo");
+            // nc sends the canned response as soon as the connection is open, so the wait strategy can see the
+            // 200 before nc has echoed every request header line to stdout and before Docker has stored those
+            // lines in the container log. Poll the logs instead of reading them once.
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> {
+                    String logs = container.getLogs();
+                    assertThat(logs).contains("foo: bar");
+                    assertThat(logs).contains("baz: boo");
+                });
         }
     }
 
