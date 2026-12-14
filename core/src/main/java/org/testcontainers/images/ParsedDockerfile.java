@@ -9,11 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * Representation of a Dockerfile, with partial parsing for extraction of a minimal set of data.
@@ -22,9 +23,11 @@ import java.util.stream.Collectors;
 public class ParsedDockerfile {
 
     private static final Pattern FROM_LINE_PATTERN = Pattern.compile(
-        "FROM (?<arg>--[^\\s]+\\s)*(?<image>[^\\s]+).*",
+        "FROM (?<arg>--[^\\s]+\\s)*(?<image>[^\\s]+)(?:\\s+AS\\s+(?<stage>[^\\s]+))?.*",
         Pattern.CASE_INSENSITIVE
     );
+
+    private static final String SCRATCH_IMAGE = "scratch";
 
     private final Path dockerFilePath;
 
@@ -57,12 +60,25 @@ public class ParsedDockerfile {
     }
 
     private Set<String> parse(List<String> lines) {
-        Set<String> imageNames = lines
-            .stream()
-            .map(FROM_LINE_PATTERN::matcher)
-            .filter(Matcher::matches)
-            .map(matcher -> matcher.group("image"))
-            .collect(Collectors.toSet());
+        Set<String> imageNames = new HashSet<>();
+        Set<String> stageNames = new HashSet<>();
+        for (String line : lines) {
+            Matcher matcher = FROM_LINE_PATTERN.matcher(line);
+            if (!matcher.matches()) {
+                continue;
+            }
+
+            // Neither an earlier build stage nor the reserved scratch image can be pulled
+            String imageName = matcher.group("image");
+            if (!SCRATCH_IMAGE.equals(imageName) && !stageNames.contains(imageName.toLowerCase(Locale.ROOT))) {
+                imageNames.add(imageName);
+            }
+
+            String stageName = matcher.group("stage");
+            if (stageName != null) {
+                stageNames.add(stageName.toLowerCase(Locale.ROOT));
+            }
+        }
 
         if (!imageNames.isEmpty()) {
             log.debug("Found dependency images in Dockerfile {}: {}", dockerFilePath, imageNames);
