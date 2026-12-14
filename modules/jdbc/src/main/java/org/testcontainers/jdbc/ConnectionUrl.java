@@ -153,9 +153,10 @@ public class ConnectionUrl {
 
         String tmpfsOptions = containerParameters.get("TC_TMPFS");
 
+        // Mount options are comma-separated too (e.g. "rw,size=64m"), so only split before a new "path:" entry
         return Stream
-            .of(tmpfsOptions.split(","))
-            .collect(Collectors.toMap(string -> string.split(":")[0], string -> string.split(":")[1]));
+            .of(tmpfsOptions.split(",(?=[^,:]+:)"))
+            .collect(Collectors.toMap(string -> string.split(":", 2)[0], string -> string.split(":", 2)[1]));
     }
 
     /**
