@@ -12,6 +12,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TimeplusContainerTest extends AbstractContainerDatabaseTest {
 
     @Test
+    void livenessCheckPortIsTheMappedHttpPort() {
+        // a mapped port that is easy to recognise, without starting the container
+        TimeplusContainer timeplus = new TimeplusContainer("timeplus/timeplusd:2.3.21") {
+            @Override
+            public Integer getMappedPort(int originalPort) {
+                return originalPort + 10000;
+            }
+        };
+
+        assertThat(timeplus.getLivenessCheckPortNumbers()).containsExactly(13218);
+    }
+
+    @Test
     void testSimple() throws SQLException {
         try ( // container {
             TimeplusContainer timeplus = new TimeplusContainer("timeplus/timeplusd:2.3.21")

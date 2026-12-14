@@ -11,6 +11,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DatabendContainerTest extends AbstractContainerDatabaseTest {
 
     @Test
+    void livenessCheckPortIsTheMappedHttpPort() {
+        // a mapped port that is easy to recognise, without starting the container
+        DatabendContainer databend = new DatabendContainer("datafuselabs/databend:v1.2.615") {
+            @Override
+            public Integer getMappedPort(int originalPort) {
+                return originalPort + 10000;
+            }
+        };
+
+        assertThat(databend.getLivenessCheckPortNumbers()).containsExactly(18000);
+    }
+
+    @Test
     void testSimple() throws SQLException {
         try ( // container {
             DatabendContainer databend = new DatabendContainer("datafuselabs/databend:v1.2.615")

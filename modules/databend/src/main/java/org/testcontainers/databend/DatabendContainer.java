@@ -4,7 +4,7 @@ import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.Set;
 
 /**
@@ -57,7 +57,7 @@ public class DatabendContainer extends JdbcDatabaseContainer<DatabendContainer> 
 
     @Override
     public Set<Integer> getLivenessCheckPortNumbers() {
-        return new HashSet<>(getMappedPort(HTTP_PORT));
+        return Collections.singleton(getMappedPort(HTTP_PORT));
     }
 
     @Override
