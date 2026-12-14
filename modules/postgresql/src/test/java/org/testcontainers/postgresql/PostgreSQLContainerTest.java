@@ -1,11 +1,14 @@
 package org.testcontainers.postgresql;
 
+import com.github.dockerjava.api.model.VolumesFrom;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.PostgreSQLTestImages;
 import org.testcontainers.db.AbstractContainerDatabaseTest;
 
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.logging.Level;
 import java.util.logging.LogManager;
 
@@ -119,6 +122,36 @@ class PostgreSQLContainerTest extends AbstractContainerDatabaseTest {
             assertThat(jdbcUrl).contains("?");
             assertThat(jdbcUrl).contains("&");
             assertThat(jdbcUrl).contains("charSet=UNICODE");
+        }
+    }
+
+    @Test
+    void testInitializedDataDirectory() throws SQLException {
+        try (PostgreSQLContainer first = new PostgreSQLContainer("postgres:16.8")) {
+            first.start();
+            try (
+                Connection connection = first.createConnection("");
+                Statement statement = connection.createStatement()
+            ) {
+                statement.execute("CREATE TABLE bar (foo VARCHAR(255))");
+                statement.execute("INSERT INTO bar (foo) VALUES ('hello world')");
+            }
+            // Stop the server, but keep the container and its data volume
+            first.getDockerClient().stopContainerCmd(first.getContainerId()).exec();
+
+            try (
+                PostgreSQLContainer second = new PostgreSQLContainer("postgres:16.8")
+                    .withCreateContainerCmdModifier(cmd -> {
+                        cmd.getHostConfig().withVolumesFrom(new VolumesFrom(first.getContainerId()));
+                    })
+            ) {
+                second.start();
+
+                ResultSet resultSet = performQuery(second, "SELECT foo FROM bar");
+                assertThat(resultSet.getString(1))
+                    .as("Value from the initialized data directory")
+                    .isEqualTo("hello world");
+            }
         }
     }
 

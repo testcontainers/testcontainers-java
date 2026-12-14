@@ -50,9 +50,13 @@ public class PostgreSQLContainer extends JdbcDatabaseContainer<PostgreSQLContain
         super(dockerImageName);
         dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME, PGVECTOR_IMAGE_NAME);
 
+        // On an empty data directory, the image starts a temporary server for the initialization and then the final
+        // server, so "ready to accept connections" appears two times. On an initialized data directory, the image logs
+        // "Skipping initialization" and starts only the final server. The count does not depend on the order of the
+        // lines, which come on different streams.
         waitingFor(
             Wait
-                .forLogMessage(".*database system is ready to accept connections.*\\s", 2)
+                .forLogMessage(".*(database system is ready to accept connections|Skipping initialization).*\\s", 2)
                 .withStartupTimeout(Duration.of(60, ChronoUnit.SECONDS))
         );
         setCommand("postgres", "-c", FSYNC_OFF_OPTION);
