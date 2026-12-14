@@ -1,0 +1,4 @@
+services:
+    custom:
+        build:
+            dockerfile: compose-dockerfile-default-name/Dockerfile
