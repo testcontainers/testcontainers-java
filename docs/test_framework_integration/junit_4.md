@@ -9,7 +9,7 @@ Add a `@Rule` or `@ClassRule` annotated field to your test class, e.g.:
 ```java
 public class SimpleMySQLTest {
     @Rule
-    public MySQLContainer mysql = new MySQLContainer();
+    public MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
     
     // [...]
 }
@@ -24,7 +24,7 @@ As an alternative, you can manually start the container in a `@BeforeClass`/`@Be
 
 ```java
 class SimpleMySQLTest {
-    private MySQLContainer mysql = new MySQLContainer();
+    private MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
     
     @Before
     void before() {
