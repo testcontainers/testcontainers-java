@@ -159,7 +159,7 @@ Add a @Rule or @ClassRule to your test class, e.g.:
 ```java
 public class SimpleMySQLTest {
     @Rule
-    public MySQLContainer mysql = new MySQLContainer();
+    public MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
 ```
 
 Now, in your test code (or a suitable setup method), you can obtain details necessary to connect to this database:
@@ -172,5 +172,5 @@ Note that if you use `@Rule`, you will be given an isolated container for each t
 
 Examples/Tests:
 
- * [MySQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/mysql/src/test/java/org/testcontainers/junit/mysql/SimpleMySQLTest.java)
- * [PostgreSQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/postgresql/src/test/java/org/testcontainers/junit/postgresql/SimplePostgreSQLTest.java)
+ * [MySQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/mysql/src/test/java/org/testcontainers/mysql/MySQLContainerTest.java)
+ * [PostgreSQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/postgresql/src/test/java/org/testcontainers/postgresql/PostgreSQLContainerTest.java)
