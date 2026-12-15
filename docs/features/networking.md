@@ -52,7 +52,7 @@ It is normally advisable to use `getHost` and `getMappedPort` together when cons
 
 !!! tip
     `getHost()` is a replacement for `getContainerIpAddress()` and returns the same result.
-    `getContainerIpAddress()` is believed to be confusingly named, and will eventually be deprecated.
+    `getContainerIpAddress()` is deprecated because it is confusingly named; use `getHost()` instead.
 
 ## Exposing host ports to the container
 

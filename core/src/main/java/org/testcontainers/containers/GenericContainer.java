@@ -1281,7 +1281,7 @@ public class GenericContainer<SELF extends GenericContainer<SELF>>
      * Get the IP address that this container may be reached on (may not be the local machine).
      *
      * @return an IP address
-     * @deprecated please use getContainerIpAddress() instead
+     * @deprecated please use getHost() instead
      */
     @Deprecated
     public String getIpAddress() {
