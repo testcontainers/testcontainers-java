@@ -115,6 +115,9 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
             "Docker image pull has not made progress in {}s - aborting pull",
             PULL_PAUSE_TOLERANCE.getSeconds()
         );
+        // Mark the pull as aborted before closing the stream - closing it triggers onComplete(), which
+        //  must not report an aborted pull as successfully completed.
+        abort();
         // Interrupt any threads that are waiting, before closing streams, because the stream can take
         //  an indeterminate amount of time to close
         waitingThreads.forEach(Thread::interrupt);
