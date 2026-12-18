@@ -2,6 +2,7 @@ package org.testcontainers.images;
 
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.model.PullResponseItem;
+import com.google.common.annotations.VisibleForTesting;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 
@@ -33,7 +34,10 @@ class LoggedPullImageResultCallback extends PullImageResultCallback {
 
     private boolean completed;
 
-    private Instant start;
+    private volatile boolean aborted;
+
+    @VisibleForTesting
+    Instant start;
 
     LoggedPullImageResultCallback(final Logger logger) {
         this.logger = logger;
@@ -105,6 +109,14 @@ class LoggedPullImageResultCallback extends PullImageResultCallback {
         }
     }
 
+    void abort() {
+        aborted = true;
+    }
+
+    private boolean isSuccessfullyCompleted() {
+        return completed && !aborted;
+    }
+
     @Override
     public void onComplete() {
         super.onComplete();
@@ -112,13 +124,24 @@ class LoggedPullImageResultCallback extends PullImageResultCallback {
         final long downloadedLayerSize = downloadedLayerSize();
         final long duration = Duration.between(start, Instant.now()).getSeconds();
 
-        if (completed) {
+        if (isSuccessfullyCompleted()) {
             logger.info(
                 "Pull complete. {} layers, pulled in {}s (downloaded {} at {}/s)",
                 allLayers.size(),
                 duration,
                 FileUtils.byteCountToDisplaySize(downloadedLayerSize),
-                FileUtils.byteCountToDisplaySize(downloadedLayerSize / duration)
+                FileUtils.byteCountToDisplaySize(downloadedLayerSize / Math.max(duration, 1L))
+            );
+        } else if (aborted) {
+            final long pendingLayers = allLayers.stream().filter(id -> !downloadedLayers.contains(id)).count();
+            logger.warn(
+                "Pull was aborted after {}s: {} layers tracked, {} downloaded, {} extracted, {} pending ({} transferred)",
+                duration,
+                allLayers.size(),
+                downloadedLayers.size(),
+                pulledLayers.size(),
+                pendingLayers,
+                FileUtils.byteCountToDisplaySize(downloadedLayerSize)
             );
         }
     }
