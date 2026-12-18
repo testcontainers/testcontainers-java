@@ -33,7 +33,7 @@ class LoggedPullImageResultCallback extends PullImageResultCallback {
 
     private boolean completed;
 
-    private boolean aborted;
+    private volatile boolean aborted;
 
     private Instant start;
 
@@ -128,7 +128,7 @@ class LoggedPullImageResultCallback extends PullImageResultCallback {
                 allLayers.size(),
                 duration,
                 FileUtils.byteCountToDisplaySize(downloadedLayerSize),
-                FileUtils.byteCountToDisplaySize(Math.max(duration, 1L))
+                FileUtils.byteCountToDisplaySize(downloadedLayerSize / Math.max(duration, 1L))
             );
         } else if (aborted) {
             final long pendingLayers = allLayers.stream().filter(id -> !downloadedLayers.contains(id)).count();
