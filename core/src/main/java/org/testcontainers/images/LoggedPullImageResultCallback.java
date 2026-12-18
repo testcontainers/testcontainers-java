@@ -2,6 +2,7 @@ package org.testcontainers.images;
 
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.model.PullResponseItem;
+import com.google.common.annotations.VisibleForTesting;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 
@@ -35,7 +36,8 @@ class LoggedPullImageResultCallback extends PullImageResultCallback {
 
     private volatile boolean aborted;
 
-    private Instant start;
+    @VisibleForTesting
+    Instant start;
 
     LoggedPullImageResultCallback(final Logger logger) {
         this.logger = logger;

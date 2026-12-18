@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.Closeable;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -42,6 +43,8 @@ class LoggedPullImageResultCallbackTest {
         callback.onNext(layerStatus("big-layer", "Pull complete"));
         callback.onNext(layerStatus("", "Status: Image is up to date for camunda/camunda:8.7.47"));
 
+        // Reset the start time so the elapsed time is guaranteed to be under one second.
+        callback.start = Instant.now();
         callback.onComplete();
 
         List<String> messages = messages();
@@ -65,12 +68,16 @@ class LoggedPullImageResultCallbackTest {
         callback.onNext(layerProgress("small-layer", 1024L, 1024L));
         callback.onNext(layerStatus("small-layer", "Pull complete"));
 
+        // Reset the start time so the elapsed time is guaranteed to be under one second.
+        callback.start = Instant.now();
         callback.onComplete();
 
         List<String> messages = messages();
         assertThat(messages)
             .withFailMessage("A sub-second pull must report a positive transfer rate: %s", messages)
-            .anyMatch(message -> message.matches("Pull complete\\. 1 layers, pulled in \\d+s \\(downloaded 1 KB at 1 KB/s\\)"));
+            .anyMatch(message -> {
+                return message.matches("Pull complete\\. 1 layers, pulled in \\d+s \\(downloaded 1 KB at 1 KB/s\\)");
+            });
     }
 
     @Test
@@ -153,6 +160,9 @@ class LoggedPullImageResultCallbackTest {
         } finally {
             Thread.interrupted();
             watchdog.interrupt();
+            // Complete the callback lifecycle so the scheduled watchdog is cancelled before the test exits.
+            callback.abort();
+            callback.onComplete();
         }
 
         assertThat(messages()).noneMatch(message -> message.startsWith("Pull complete."));
