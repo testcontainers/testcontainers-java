@@ -10,6 +10,7 @@ import org.apache.commons.io.IOUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Arrays;
@@ -120,13 +121,17 @@ public class SolrClientUtils {
         ZipOutputStream zipOutputStream = new ZipOutputStream(bos);
         // SolrConfig
         zipOutputStream.putNextEntry(new ZipEntry("solrconfig.xml"));
-        IOUtils.copy(solrConfiguration.openStream(), zipOutputStream);
+        try (InputStream in = solrConfiguration.openStream()) {
+            IOUtils.copy(in, zipOutputStream);
+        }
         zipOutputStream.closeEntry();
 
         // Solr Schema
         if (solrSchema != null) {
             zipOutputStream.putNextEntry(new ZipEntry("schema.xml"));
-            IOUtils.copy(solrSchema.openStream(), zipOutputStream);
+            try (InputStream in = solrSchema.openStream()) {
+                IOUtils.copy(in, zipOutputStream);
+            }
             zipOutputStream.closeEntry();
         }
 
