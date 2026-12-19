@@ -47,10 +47,15 @@ jobs:
       checks: write
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare-rootless-docker
       - name: Setup rootless Docker
         uses: docker/setup-docker-action@v5
         with:
           rootless: true
+          # The action's socket isn't in a location RootlessDockerClientProviderStrategy probes, and the
+          # environment strategy only applies with an explicit DOCKER_HOST, so without it the strategy order
+          # lands on UnixSocketClientProviderStrategy and the runner's rootful /var/run/docker.sock.
+          set-host: true
       - uses: ./.github/actions/setup-build
       - name: Build with Gradle
         run: ./gradlew --no-daemon --scan testcontainers:test --tests '*GenericContainerRuleTest'

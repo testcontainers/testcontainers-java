@@ -2,6 +2,7 @@ package org.testcontainers.utility;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.exception.NotFoundException;
 import lombok.SneakyThrows;
 import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
@@ -13,6 +14,7 @@ import org.zeroturnaround.exec.ProcessResult;
 
 import java.io.File;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -20,26 +22,32 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class ResourceReaperTest {
 
     @Test
     void shouldCleanupWithRyuk() {
-        Map<String, String> labels = runProcess(processExecutor -> {});
+        String output = runProcess(processExecutor -> {});
 
-        assertCleanup(labels);
+        assertCleanup(output);
     }
 
     @Test
     void shouldCleanupWithJVM() {
-        Map<String, String> labels = runProcess(processExecutor -> {
+        String output = runProcess(processExecutor -> {
             processExecutor.environment("TESTCONTAINERS_RYUK_DISABLED", "true");
         });
 
-        assertCleanup(labels);
+        assertCleanup(output);
     }
 
-    private void assertCleanup(Map<String, String> labels) {
+    @SneakyThrows
+    private void assertCleanup(String output) {
+        Map<String, String> labels = new ObjectMapper()
+            .readValue(findMarker(output, SimpleUsage.LABELS_MARKER), Map.class);
+        String danglingImageId = findMarker(output, SimpleUsage.DANGLING_IMAGE_MARKER);
+
         DockerClient client = DockerClientFactory.instance().client();
         ConditionFactory awaitFactory = Awaitility
             .await()
@@ -63,10 +71,24 @@ class ResourceReaperTest {
         awaitFactory.untilAsserted(() -> {
             assertThat(client.listVolumesCmd().withFilter("label", labelValues).exec().getVolumes()).isEmpty();
         });
+
+        awaitFactory.untilAsserted(() -> {
+            assertThat(catchThrowable(() -> client.inspectImageCmd(danglingImageId).exec()))
+                .isInstanceOf(NotFoundException.class);
+        });
+    }
+
+    private static String findMarker(String output, String marker) {
+        return Stream
+            .of(output.split("\n"))
+            .filter(it -> it.startsWith(marker))
+            .map(it -> it.substring(marker.length()).trim())
+            .findFirst()
+            .get();
     }
 
     @SneakyThrows
-    private Map<String, String> runProcess(Consumer<ProcessExecutor> processExecutorConsumer) {
+    private String runProcess(Consumer<ProcessExecutor> processExecutorConsumer) {
         ProcessExecutor processExecutor = new ProcessExecutor(
             new File(System.getProperty("java.home")).toPath().resolve("bin").resolve("java").toString(),
             "-ea",
@@ -82,19 +104,14 @@ class ResourceReaperTest {
         ProcessResult result = processExecutor.execute();
         assertThat(result.getExitValue()).isEqualTo(0);
 
-        String labelsJson = Stream
-            .of(result.outputUTF8().split("\n"))
-            .filter(it -> it.startsWith(SimpleUsage.LABELS_MARKER))
-            .map(it -> it.substring(SimpleUsage.LABELS_MARKER.length()))
-            .findFirst()
-            .get();
-
-        return new ObjectMapper().readValue(labelsJson, Map.class);
+        return result.outputUTF8();
     }
 
     public static class SimpleUsage {
 
         static final String LABELS_MARKER = "LABELS:";
+
+        static final String DANGLING_IMAGE_MARKER = "DANGLING_IMAGE:";
 
         @SneakyThrows
         @SuppressWarnings("deprecation")
@@ -108,6 +125,13 @@ class ResourceReaperTest {
                 .withExposedPorts(8080);
 
             container.start();
+
+            // An untagged image carrying the session labels, like the leftovers of a re-tagged ImageFromDockerfile build
+            DockerClient client = DockerClientFactory.instance().client();
+            Map<String, String> imageLabels = new HashMap<>(DockerClientFactory.DEFAULT_LABELS);
+            imageLabels.putAll(ResourceReaper.instance().getLabels());
+            String imageId = client.commitCmd(container.getContainerId()).withLabels(imageLabels).exec();
+            System.out.println(DANGLING_IMAGE_MARKER + imageId);
         }
     }
 }
