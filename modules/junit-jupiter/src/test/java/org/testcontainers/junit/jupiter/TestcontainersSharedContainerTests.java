@@ -6,6 +6,7 @@ import org.testcontainers.containers.GenericContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+// testClass {
 @Testcontainers
 class TestcontainersSharedContainerTests {
 
@@ -40,3 +41,4 @@ class TestcontainersSharedContainerTests {
         }
     }
 }
+// }
