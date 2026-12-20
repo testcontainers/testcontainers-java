@@ -7,22 +7,21 @@ Containers do not implement JUnit 4's `TestRule`, so `@Rule`/`@ClassRule` cannot
 *Example of starting a container in a `@Before` annotated method:*
 
 ```java
-class SimpleMySQLTest {
+public class SimpleMySQLTest {
     private MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
     
     @Before
-    void before() {
+    public void before() {
         mysql.start();
     }
     
     @After
-    void after() {
+    public void after() {
         mysql.stop();
     }
     
     // [...]
-}
-```
+}```
 
 ## Singleton containers
 
