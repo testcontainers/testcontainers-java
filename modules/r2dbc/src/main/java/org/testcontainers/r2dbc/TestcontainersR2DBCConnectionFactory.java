@@ -8,6 +8,7 @@ import io.r2dbc.spi.ConnectionFactoryMetadata;
 import io.r2dbc.spi.ConnectionFactoryOptions;
 import org.reactivestreams.Publisher;
 import org.testcontainers.lifecycle.Startable;
+import org.testcontainers.utility.ThreadFactoryCustomizers;
 
 import java.util.ServiceLoader;
 import java.util.concurrent.CompletableFuture;
@@ -20,12 +21,14 @@ class TestcontainersR2DBCConnectionFactory implements ConnectionFactory, Closeab
 
     private static final AtomicLong THREAD_COUNT = new AtomicLong();
 
-    private static final Executor EXECUTOR = Executors.newCachedThreadPool(r -> {
-        Thread thread = new Thread(r);
-        thread.setName("testcontainers-r2dbc-" + THREAD_COUNT.getAndIncrement());
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final Executor EXECUTOR = Executors.newCachedThreadPool(
+        ThreadFactoryCustomizers.customize(r -> {
+            Thread thread = new Thread(r);
+            thread.setName("testcontainers-r2dbc-" + THREAD_COUNT.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        })
+    );
 
     private final ConnectionFactoryOptions options;
 

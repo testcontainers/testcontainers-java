@@ -5,6 +5,7 @@ import com.github.dockerjava.api.model.PullResponseItem;
 import org.slf4j.Logger;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.utility.TestcontainersConfiguration;
+import org.testcontainers.utility.ThreadFactoryCustomizers;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -27,12 +28,12 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
 
     private static final ScheduledExecutorService PROGRESS_WATCHDOG_EXECUTOR = Executors.newScheduledThreadPool(
         0,
-        runnable -> {
+        ThreadFactoryCustomizers.customize(runnable -> {
             Thread t = new Thread(DockerClientFactory.TESTCONTAINERS_THREAD_GROUP, runnable);
             t.setDaemon(true);
             t.setName("testcontainers-pull-watchdog-" + THREAD_ID.incrementAndGet());
             return t;
-        }
+        })
     );
 
     private static final Duration PULL_PAUSE_TOLERANCE = Duration.ofSeconds(
