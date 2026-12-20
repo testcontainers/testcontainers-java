@@ -21,7 +21,8 @@ public class SimpleMySQLTest {
     }
     
     // [...]
-}```
+}
+```
 
 ## Singleton containers
 
