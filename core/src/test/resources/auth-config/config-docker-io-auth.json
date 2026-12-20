@@ -1,0 +1,7 @@
+{
+    "auths": {
+        "docker.io": {
+            "auth": "aHVidXNlcjpodWJwYXNz"
+        }
+    }
+}

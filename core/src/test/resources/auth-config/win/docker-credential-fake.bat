@@ -18,6 +18,14 @@ if "%inputLine%" == "registry.example.com" (
      echo }
      exit 0
 )
+if "%inputLine%" == "docker.io" (
+     echo {
+     echo   "ServerURL": "docker.io",
+     echo   "Username": "helperuser",
+     echo   "Secret": "helpersecret"
+     echo }
+     exit 0
+)
 if "%inputLine%" == "registrytoken.example.com" (
      echo {
      echo   "ServerURL": "url",
