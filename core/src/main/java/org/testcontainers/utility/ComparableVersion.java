@@ -18,9 +18,14 @@ public final class ComparableVersion implements Comparable<ComparableVersion> {
 
     @Override
     public int compareTo(@NotNull ComparableVersion other) {
-        for (int i = 0; i < Math.min(this.parts.length, other.parts.length); i++) {
-            int thisPart = this.parts[i];
-            int otherPart = other.parts[i];
+        if (this.parts.length == 0 || other.parts.length == 0) {
+            return 0;
+        }
+
+        int maxLength = Math.max(this.parts.length, other.parts.length);
+        for (int i = 0; i < maxLength; i++) {
+            int thisPart = i < this.parts.length ? this.parts[i] : 0;
+            int otherPart = i < other.parts.length ? other.parts[i] : 0;
             if (thisPart > otherPart) {
                 return 1;
             } else if (thisPart < otherPart) {
