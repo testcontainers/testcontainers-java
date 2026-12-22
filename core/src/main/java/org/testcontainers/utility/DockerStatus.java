@@ -44,9 +44,7 @@ public class DockerStatus {
             }
             Instant startedAt = DateTimeFormatter.ISO_OFFSET_DATE_TIME.parse(state.getStartedAt(), Instant::from);
 
-            if (startedAt.isBefore(now.minus(minimumRunningDuration))) {
-                return true;
-            }
+            return !startedAt.isAfter(now.minus(minimumRunningDuration));
         }
         return false;
     }
