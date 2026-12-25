@@ -47,6 +47,9 @@ Always use the wrapper. Scope commands to the project you touched; a full `./gra
 
 # Examples (separate build)
 cd examples && ./gradlew :<example>:check
+
+# Check that every image used in tests and examples still exists upstream (also runs daily in CI)
+python3 .github/scripts/check_docker_images.py
 ```
 
 `--no-build-cache` disables the local build cache if results look stale.
