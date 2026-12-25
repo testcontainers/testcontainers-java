@@ -33,8 +33,10 @@ class FileOperationsTest {
                 .withCommand("top")
         ) {
             alpineCopyToContainer.start();
+            // copyToRunningContainer {
             final MountableFile mountableFile = MountableFile.forClasspathResource("test_copy_to_container.txt");
             alpineCopyToContainer.copyFileToContainer(mountableFile, "/test.txt");
+            // }
 
             File actualFile = new File(temporaryFolder.toFile().getAbsolutePath() + "/test_copy_to_container.txt");
             alpineCopyToContainer.copyFileFromContainer("/test.txt", actualFile.getPath());
@@ -183,7 +185,9 @@ class FileOperationsTest {
             )
                 .isZero();
 
+            // copyFromExitedContainer {
             container.copyFileFromContainer("/home/file_in_container.txt", IOUtils::toByteArray);
+            // }
 
             container.copyFileToContainer(
                 MountableFile.forClasspathResource("test_copy_to_container.txt"),
