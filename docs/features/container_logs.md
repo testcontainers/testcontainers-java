@@ -30,29 +30,29 @@ Testcontainers includes some out-of-the-box Consumer implementations that can be
 
 ### Streaming container output to an SLF4J logger
 
-Given an existing SLF4J logger instance named LOGGER:
-```java
-Slf4jLogConsumer logConsumer = new Slf4jLogConsumer(LOGGER);
-container.followOutput(logConsumer);
-```
+The examples below use an existing SLF4J logger named `logger`.
+By default, `Slf4jLogConsumer` logs both standard output and standard error at `INFO` level.
 
-By default both standard out and standard error will both be emitted at INFO level. 
-Standard error may be emitted at ERROR level, if desired:
+<!--codeinclude-->
+[Log both streams at INFO](../../core/src/test/java/org/testcontainers/containers/output/ContainerLogsTest.java) inside_block:docsSlf4jDefault
+<!--/codeinclude-->
 
-```java
-Slf4jLogConsumer logConsumer = new Slf4jLogConsumer(LOGGER).withSeparateOutputStreams();
-```
+To log standard error at `ERROR` while keeping standard output at `INFO`, use `withSeparateOutputStreams()` instead.
+
+<!--codeinclude-->
+[Log standard error at ERROR](../../core/src/test/java/org/testcontainers/containers/output/ContainerLogsTest.java) inside_block:docsSlf4jSeparate
+<!--/codeinclude-->
 
 The [Mapped Diagnostic Context (MDC)](http://logback.qos.ch/manual/mdc.html) for emitted messages may be configured using the `withMdc(...)` option:
 
 ```java
-Slf4jLogConsumer logConsumer = new Slf4jLogConsumer(LOGGER).withMdc("key", "value");
+Slf4jLogConsumer logConsumer = new Slf4jLogConsumer(logger).withMdc("key", "value");
 ```
 
 or using an existing map of key-value pairs:
 
 ```java
-Slf4jLogConsumer logConsumer = new Slf4jLogConsumer(LOGGER).withMdc(map);
+Slf4jLogConsumer logConsumer = new Slf4jLogConsumer(logger).withMdc(map);
 ```
 
 ### Capturing container output as a String
