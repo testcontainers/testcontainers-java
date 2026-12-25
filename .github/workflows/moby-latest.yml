@@ -18,6 +18,8 @@ env:
 jobs:
   test_docker:
     strategy:
+      # Let the other Docker variants finish when one fails.
+      fail-fast: false
       matrix:
         include:
           - { install-docker-type: "STABLE", version: "${{ inputs.version }}", channel: stable, rootless: false }
@@ -25,7 +27,6 @@ jobs:
           - { install-docker-type: "ROOTFUL", version: edge, channel: test, rootless: false }
     name: "Core tests using Docker ${{ matrix.install-docker-type }} (channel ${{ matrix.channel }})"
     runs-on: ubuntu-22.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
@@ -56,6 +57,9 @@ jobs:
         id: slack
         uses: slackapi/slack-github-action@v4.0.0
         with:
+          webhook: ${{ secrets.SLACK_DOCKER_LATEST_WEBHOOK }}
+          webhook-type: webhook-trigger
+          errors: true
           payload: |
             {
               "tc_project": "testcontainers-java",
@@ -64,5 +68,3 @@ jobs:
               "tc_github_action_status": "FAILED",
               "tc_slack_channel_id": "${{ secrets.SLACK_DOCKER_LATEST_CHANNEL_ID }}"
             }
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DOCKER_LATEST_WEBHOOK }}
