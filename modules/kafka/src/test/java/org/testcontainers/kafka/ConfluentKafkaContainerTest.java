@@ -9,6 +9,8 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.containers.SocatContainer;
 import org.testcontainers.utility.MountableFile;
 
+import java.time.Duration;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ConfluentKafkaContainerTest extends AbstractKafka {
@@ -119,6 +121,18 @@ class ConfluentKafkaContainerTest extends AbstractKafka {
             kafka.start();
 
             testSecureScramKafkaFunctionality(kafka.getBootstrapServers());
+        }
+    }
+
+    @Test
+    void shouldNotUseStartupTimeoutOfOtherContainer() {
+        try (ConfluentKafkaContainer kafka = new ConfluentKafkaContainer("confluentinc/cp-kafka:7.4.0")) {
+            // Never started, the timeout is only for this container
+            new ConfluentKafkaContainer("confluentinc/cp-kafka:7.4.0").withStartupTimeout(Duration.ZERO);
+
+            kafka.start();
+
+            assertThat(kafka.isRunning()).isTrue();
         }
     }
 }

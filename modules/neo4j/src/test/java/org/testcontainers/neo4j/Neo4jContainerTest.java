@@ -17,6 +17,7 @@ import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 import org.testcontainers.utility.DockerLoggerFactory;
 import org.testcontainers.utility.MountableFile;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.UUID;
 
@@ -60,6 +61,18 @@ class Neo4jContainerTest {
                 long one = session.run("RETURN 1", Collections.emptyMap()).next().get(0).asLong();
                 assertThat(one).isEqualTo(1L);
             }
+        }
+    }
+
+    @Test
+    void shouldNotUseStartupTimeoutOfOtherContainer() {
+        try (Neo4jContainer neo4j = new Neo4jContainer("neo4j:4.4")) {
+            // Never started, the timeout is only for this container
+            new Neo4jContainer("neo4j:4.4").withStartupTimeout(Duration.ZERO);
+
+            neo4j.start();
+
+            assertThat(neo4j.isRunning()).isTrue();
         }
     }
 

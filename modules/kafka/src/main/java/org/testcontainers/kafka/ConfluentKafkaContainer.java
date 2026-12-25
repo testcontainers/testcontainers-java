@@ -38,7 +38,7 @@ public class ConfluentKafkaContainer extends GenericContainer<ConfluentKafkaCont
         withEnv(KafkaHelper.envVars());
 
         withCommand(KafkaHelper.COMMAND);
-        waitingFor(KafkaHelper.WAIT_STRATEGY);
+        waitingFor(KafkaHelper.waitStrategy());
     }
 
     @Override
