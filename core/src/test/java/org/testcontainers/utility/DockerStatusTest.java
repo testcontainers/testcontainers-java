@@ -70,6 +70,22 @@ class DockerStatusTest {
     }
 
     @Test
+    void testMinimumRunningDurationBoundary() {
+        Instant threshold = now.minus(minimumDuration);
+        String zero = DockerStatus.DOCKER_TIMESTAMP_ZERO;
+        InspectContainerResponse.ContainerState exact = buildState(true, false, buildTimestamp(threshold), zero);
+        InspectContainerResponse.ContainerState tooRecent = buildState(
+            true,
+            false,
+            buildTimestamp(threshold.plusNanos(1)),
+            zero
+        );
+
+        assertThat(DockerStatus.isContainerRunning(exact, minimumDuration, now)).isTrue();
+        assertThat(DockerStatus.isContainerRunning(tooRecent, minimumDuration, now)).isFalse();
+    }
+
+    @Test
     void testStopped() {
         assertThat(DockerStatus.isContainerStopped(running)).isFalse();
         assertThat(DockerStatus.isContainerStopped(runningVariant)).isFalse();
