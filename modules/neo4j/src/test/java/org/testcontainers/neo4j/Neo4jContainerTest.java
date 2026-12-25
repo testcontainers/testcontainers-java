@@ -78,6 +78,24 @@ class Neo4jContainerTest {
     }
 
     @Test
+    void shouldNotUseStartupTimeoutOfOtherDeprecatedContainer() {
+        try (
+            org.testcontainers.containers.Neo4jContainer<?> neo4j = new org.testcontainers.containers.Neo4jContainer<>(
+                "neo4j:4.4"
+            );
+            // Never started, the timeout is only for this container
+            org.testcontainers.containers.Neo4jContainer<?> other = new org.testcontainers.containers.Neo4jContainer<>(
+                "neo4j:4.4"
+            )
+                .withStartupTimeout(Duration.ZERO)
+        ) {
+            neo4j.start();
+
+            assertThat(neo4j.isRunning()).isTrue();
+        }
+    }
+
+    @Test
     void shouldCopyDatabase() {
         // no aarch64 image available for Neo4j 3.5
         assumeThat(DockerClientFactory.instance().getInfo().getArchitecture()).isNotEqualTo("aarch64");
