@@ -1,5 +1,7 @@
 package org.testcontainers.azure;
 
+import com.azure.core.amqp.exception.AmqpErrorCondition;
+import com.azure.core.amqp.exception.AmqpException;
 import com.azure.core.util.IterableStream;
 import com.azure.messaging.eventhubs.EventData;
 import com.azure.messaging.eventhubs.EventHubClientBuilder;
@@ -54,7 +56,16 @@ class EventHubsEmulatorContainerTest {
                 .consumerGroup("cg1")
                 .buildConsumerClient();
             // }
-            producer.send(Collections.singletonList(new EventData("test")));
+            // The emulator logs "Emulator Service is Successfully Up!" before the entities from the config file
+            // always accept links, so the first send can fail with "messaging entity ... could not be found".
+            // Only that NOT_FOUND condition is retried; any other failure fails the test right away.
+            waitAtMost(Duration.ofSeconds(30))
+                .pollInterval(Duration.ofSeconds(1))
+                .ignoreExceptionsMatching(EventHubsEmulatorContainerTest::isEntityNotFound)
+                .until(() -> {
+                    producer.send(Collections.singletonList(new EventData("test")));
+                    return true;
+                });
 
             waitAtMost(Duration.ofSeconds(30))
                 .pollDelay(Duration.ofSeconds(5))
@@ -70,5 +81,9 @@ class EventHubsEmulatorContainerTest {
                     assertThat(event.get().getData().getBodyAsString()).isEqualTo("test");
                 });
         }
+    }
+
+    private static boolean isEntityNotFound(Throwable e) {
+        return e instanceof AmqpException && ((AmqpException) e).getErrorCondition() == AmqpErrorCondition.NOT_FOUND;
     }
 }
