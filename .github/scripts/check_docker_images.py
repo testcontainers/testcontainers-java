@@ -8,7 +8,7 @@ It reads image references from tracked sources (string literals, `withTag("...")
 Dockerfiles and compose files) and requests each manifest with HEAD, which doesn't pull the image or count towards
 Docker Hub's pull limit. Tags held in a constant, such as DEFAULT_IMAGE_NAME.withTag(DEFAULT_TAG), are not covered.
 
-Usage: check_docker_images.py [--list] [--report FILE]
+Usage: check_docker_images.py [--list] [--report FILE] [--previous-report FILE]
 Exit codes: 0 = all found, 1 = images are missing, 2 = too many images could not be checked.
 """
 
@@ -28,8 +28,9 @@ TAG = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
 IMAGE = rf"{NAME}(?::{TAG}@sha256:[a-f0-9]{{64}}|:{TAG}|@sha256:[a-f0-9]{{64}})"
 
 LITERAL = re.compile(rf"""["']({IMAGE})["']""")
-COMPOSE_IMAGE = re.compile(rf"""^\s*image:\s*["']?({IMAGE})["']?\s*$""")
-DOCKERFILE_FROM = re.compile(rf"\bFROM\s+(?:--\S+\s+)*({IMAGE})")
+COMPOSE_IMAGE = re.compile(rf"""^\s*image:\s*["']?({IMAGE}|{NAME})["']?\s*$""")
+DOCKERFILE_FROM = re.compile(rf"^\s*FROM\s+(?:--\S+\s+)*({IMAGE}|{NAME})(?:\s+AS\s+(\S+))?\s*$", re.IGNORECASE)
+INLINE_FROM = re.compile(rf"\bFROM\s+(?:--\S+\s+)*({IMAGE})")
 PARSE_WITH_TAG = re.compile(rf"""\.parse\("({NAME})(?::{TAG})?"\)\s*\.withTag\("({TAG})"\)""")
 CONSTANT = re.compile(rf"""\b(\w+)\s*=\s*DockerImageName\s*\.parse\(\s*"({NAME})(?::{TAG})?"\s*\)""")
 CONSTANT_WITH_TAG = re.compile(rf"""\b(\w+)\.withTag\("({TAG})"\)""")
@@ -118,11 +119,19 @@ def find_images():
 
     images = {}
     for path, source in sources.items():
+        stages = {match[2] for match in map(DOCKERFILE_FROM.match, source.splitlines()) if match}
         for number, line in enumerate(source.splitlines(), start=1):
             for image in images_in_line(path, line, constants):
+                if image in stages or image == "scratch":
+                    continue
+                image = with_default_tag(image)
                 if image not in IGNORED_IMAGES and not NOT_AN_IMAGE.fullmatch(image):
                     images.setdefault(image, set()).add(f"{path}:{number}")
     return {image: sorted(locations) for image, locations in sorted(images.items())}
+
+
+def with_default_tag(image):
+    return image if "@" in image or ":" in image.rsplit("/", 1)[-1] else f"{image}:latest"
 
 
 def module_of(path):
@@ -137,7 +146,10 @@ def images_in_line(path, line, constants):
             yield f"{DATABASE_IMAGES[database]}:{tag}"
         else:
             print(f"::warning file={path}::Unknown database type '{database}', add it to DATABASE_IMAGES")
-    yield from DOCKERFILE_FROM.findall(line)
+    if "ockerfile" in path.rsplit("/", 1)[-1] and not path.endswith((".java", ".groovy", ".kt")):
+        yield from (image for image, _ in DOCKERFILE_FROM.findall(line))
+    else:
+        yield from INLINE_FROM.findall(line)
     if path.endswith((".yml", ".yaml")):
         yield from COMPOSE_IMAGE.findall(line)
     elif path.endswith((".java", ".groovy", ".kt")):
@@ -167,7 +179,8 @@ def split_reference(image):
 
 
 def request(url, method="GET", headers=None):
-    call = urllib.request.Request(url, method=method, headers=headers or {})
+    headers = {"User-Agent": "testcontainers-java-image-check", **(headers or {})}
+    call = urllib.request.Request(url, method=method, headers=headers)
     return urllib.request.urlopen(call, timeout=30)
 
 
@@ -214,6 +227,14 @@ def check(image):
     return status, detail
 
 
+def keep_missing(results, previous_report):
+    """Keeps images from the previous report missing until a registry confirms that they are back."""
+    section = previous_report.partition("### Missing images")[2].partition("\n### ")[0]
+    for image in re.findall(r"^- `([^`]+)`", section, re.MULTILINE):
+        if image in results and results[image][0] == UNVERIFIED:
+            results[image] = (MISSING, f"missing earlier, could not be checked again: {results[image][1]}")
+
+
 def render_report(images, results):
     missing = [image for image in images if results[image][0] == MISSING]
     unverified = [image for image in images if results[image][0] == UNVERIFIED]
@@ -233,6 +254,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true", help="print the images that would be checked and exit")
     parser.add_argument("--report", help="also write the Markdown report to this file")
+    parser.add_argument("--previous-report", help="report whose missing images stay missing until confirmed found")
     arguments = parser.parse_args()
 
     images = find_images()
@@ -243,6 +265,10 @@ def main():
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
         results = dict(zip(images, executor.map(check, images)))
+
+    if arguments.previous_report:
+        with open(arguments.previous_report, encoding="utf-8") as previous:
+            keep_missing(results, previous.read())
 
     report = render_report(images, results)
     print(report)

@@ -23,16 +23,32 @@ jobs:
     if: github.repository == 'testcontainers/testcontainers-java'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TITLE: Docker images used in tests are no longer available
     permissions:
       contents: read
       issues: write # to open, update and close the tracking issue
     steps:
       - uses: actions/checkout@v7
+      - name: Find the open tracking issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          touch "$RUNNER_TEMP/previous.md"
+          number=$(gh issue list --state open --author 'app/github-actions' --limit 100 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue view "$number" --json body --jq .body > "$RUNNER_TEMP/previous.md"
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
       - name: Check that all images used in tests and examples exist
         id: images
         run: |
           status=0
-          python3 .github/scripts/check_docker_images.py --report "$RUNNER_TEMP/report.md" || status=$?
+          python3 .github/scripts/check_docker_images.py --report "$RUNNER_TEMP/report.md" \
+            --previous-report "$RUNNER_TEMP/previous.md" || status=$?
           if [ -f "$RUNNER_TEMP/report.md" ]; then
             cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -43,21 +59,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           STATUS: ${{ steps.images.outputs.status }}
-          TITLE: Docker images used in tests are no longer available
+          ISSUE: ${{ steps.issue.outputs.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          issue=$(gh issue list --state open --author 'app/github-actions' --limit 100 --json number,title \
-            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ "$STATUS" = 0 ]; then
-            if [ -n "$issue" ]; then
-              gh issue close "$issue" --comment "All images are available again: $RUN_URL"
+            if [ -n "$ISSUE" ]; then
+              gh issue close "$ISSUE" --comment "All missing images are available again: $RUN_URL"
             fi
             exit 0
           fi
           printf '\nFrom the latest [daily check](%s). This issue is updated and closed automatically.\n' "$RUN_URL" \
             >> "$RUNNER_TEMP/report.md"
-          if [ -n "$issue" ]; then
-            gh issue edit "$issue" --body-file "$RUNNER_TEMP/report.md"
+          if [ -n "$ISSUE" ]; then
+            gh issue edit "$ISSUE" --body-file "$RUNNER_TEMP/report.md"
           else
             gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
           fi
