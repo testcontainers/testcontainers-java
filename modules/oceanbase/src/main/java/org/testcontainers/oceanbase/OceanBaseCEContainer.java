@@ -5,6 +5,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
+import java.util.Locale;
 
 /**
  * Testcontainers implementation for OceanBase Community Edition.
@@ -59,7 +60,7 @@ public class OceanBaseCEContainer extends JdbcDatabaseContainer<OceanBaseCEConta
 
     @Override
     protected void configure() {
-        addEnv("MODE", mode.name().toLowerCase());
+        addEnv("MODE", mode.name().toLowerCase(Locale.ROOT));
 
         if (!DEFAULT_TENANT_NAME.equals(tenantName)) {
             if (mode == Mode.SLIM) {
