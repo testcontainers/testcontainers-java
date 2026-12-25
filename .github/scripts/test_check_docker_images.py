@@ -40,6 +40,13 @@ class CheckTest(unittest.TestCase):
                     request.side_effect = lambda url, *_: self.raise_for(url, code, b"<html>")
                     self.assertEqual(checker.check(IMAGE)[0], checker.UNVERIFIED)
 
+    def test_malformed_token_response_is_unverified(self):
+        self.assertEqual(self.check(http_error(401, CHALLENGE), io.BytesIO(b"[]")), checker.UNVERIFIED)
+
+    def test_token_url_must_use_https(self):
+        challenge = {"WWW-Authenticate": 'Bearer realm="file:///etc/hostname"'}
+        self.assertEqual(self.check(http_error(401, challenge)), checker.UNVERIFIED)
+
     def test_denied_token_is_missing(self):
         with mock.patch.object(checker.time, "sleep"), mock.patch.object(checker, "request") as request:
             request.side_effect = lambda url, *_: self.raise_for(url, 403, b'{"errors":[{"code":"DENIED"}]}')

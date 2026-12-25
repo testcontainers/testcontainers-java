@@ -18,16 +18,21 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  TITLE: Docker images used in tests are no longer available
+
 jobs:
   check:
     if: github.repository == 'testcontainers/testcontainers-java'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      TITLE: Docker images used in tests are no longer available
     permissions:
       contents: read
-      issues: write # to open, update and close the tracking issue
+      issues: read # to read the tracking issue
+    outputs:
+      status: ${{ steps.images.outputs.status }}
+      report: ${{ steps.images.outputs.report }}
+      issue: ${{ steps.issue.outputs.number }}
     steps:
       - uses: actions/checkout@v7
       - name: Test the check itself
@@ -51,20 +56,30 @@ jobs:
           status=0
           python3 .github/scripts/check_docker_images.py --report "$RUNNER_TEMP/report.md" \
             --previous-report "$RUNNER_TEMP/previous.md" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
           if [ -f "$RUNNER_TEMP/report.md" ]; then
             cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+            { echo 'report<<END_OF_REPORT'; cat "$RUNNER_TEMP/report.md"; echo END_OF_REPORT; } >> "$GITHUB_OUTPUT"
           fi
-          echo "status=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+  update_issue:
+    needs: [check]
+    # Only when the check gave an answer (0 = none missing, 3 = images are missing), not when it failed.
+    if: >-
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      contains(fromJSON('["0", "3"]'), needs.check.outputs.status)
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write # to open, update and close the tracking issue
+    steps:
       - name: Update the tracking issue
-        # Only when the check gave an answer (0 = all found, 3 = images are missing), not when it failed.
-        if: >-
-          github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-          contains(fromJSON('["0", "3"]'), steps.images.outputs.status)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          STATUS: ${{ steps.images.outputs.status }}
-          ISSUE: ${{ steps.issue.outputs.number }}
+          STATUS: ${{ needs.check.outputs.status }}
+          REPORT: ${{ needs.check.outputs.report }}
+          ISSUE: ${{ needs.check.outputs.issue }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$STATUS" = 0 ]; then
@@ -73,13 +88,10 @@ jobs:
             fi
             exit 0
           fi
-          printf '\nFrom the latest [daily check](%s). This issue is updated and closed automatically.\n' "$RUN_URL" \
-            >> "$RUNNER_TEMP/report.md"
+          printf '%s\n\nFrom the latest [daily check](%s). This issue is updated and closed automatically.\n' \
+            "$REPORT" "$RUN_URL" > "$RUNNER_TEMP/body.md"
           if [ -n "$ISSUE" ]; then
-            gh issue edit "$ISSUE" --body-file "$RUNNER_TEMP/report.md"
+            gh issue edit "$ISSUE" --body-file "$RUNNER_TEMP/body.md"
           else
-            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
           fi
-      - name: Fail if images are missing or could not be checked
-        if: steps.images.outputs.status != '0'
-        run: exit 1

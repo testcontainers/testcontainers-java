@@ -9,7 +9,8 @@ Dockerfiles and compose files) and requests each manifest with HEAD, which doesn
 Docker Hub's pull limit. Tags held in a constant, such as DEFAULT_IMAGE_NAME.withTag(DEFAULT_TAG), are not covered.
 
 Usage: check_docker_images.py [--list] [--report FILE] [--previous-report FILE]
-Exit codes: 0 = all found, 2 = too many images could not be checked, 3 = images are missing. Anything else is a crash.
+Exit codes: 0 = none missing (a few may be unverified, see the report), 2 = too many images could not be checked,
+3 = images are missing. Anything else is a crash.
 """
 
 import argparse
@@ -188,6 +189,8 @@ def request(url, method="GET", headers=None):
 def fetch_token(challenge):
     """Gets an anonymous pull token as described by a registry's WWW-Authenticate header."""
     parameters = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+    if not parameters["realm"].startswith("https://"):
+        raise ValueError(f"unexpected token URL {parameters['realm']}")
     query = {key: parameters[key] for key in ("service", "scope") if key in parameters}
     try:
         with request(f"{parameters['realm']}?{urllib.parse.urlencode(query)}") as response:
@@ -198,6 +201,8 @@ def fetch_token(challenge):
         if error.code in (401, 403) and b'"DENIED"' in error.read():
             raise
         raise OSError(f"token request failed with HTTP {error.code}") from error
+    if not isinstance(body, dict):
+        raise ValueError("unexpected token response")
     return body.get("token") or body["access_token"]
 
 
