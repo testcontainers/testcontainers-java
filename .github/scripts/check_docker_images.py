@@ -9,11 +9,12 @@ Dockerfiles and compose files) and requests each manifest with HEAD, which doesn
 Docker Hub's pull limit. Tags held in a constant, such as DEFAULT_IMAGE_NAME.withTag(DEFAULT_TAG), are not covered.
 
 Usage: check_docker_images.py [--list] [--report FILE] [--previous-report FILE]
-Exit codes: 0 = all found, 1 = images are missing, 2 = too many images could not be checked.
+Exit codes: 0 = all found, 2 = too many images could not be checked, 3 = images are missing. Anything else is a crash.
 """
 
 import argparse
 import concurrent.futures
+import http.client
 import json
 import re
 import subprocess
@@ -188,8 +189,15 @@ def fetch_token(challenge):
     """Gets an anonymous pull token as described by a registry's WWW-Authenticate header."""
     parameters = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
     query = {key: parameters[key] for key in ("service", "scope") if key in parameters}
-    with request(f"{parameters['realm']}?{urllib.parse.urlencode(query)}") as response:
-        body = json.load(response)
+    try:
+        with request(f"{parameters['realm']}?{urllib.parse.urlencode(query)}") as response:
+            body = json.load(response)
+    except urllib.error.HTTPError as error:
+        # ghcr.io and gcr.io refuse the token with DENIED when the repository doesn't exist or is private.
+        # Any other error means that the token service failed, which says nothing about the image.
+        if error.code in (401, 403) and b'"DENIED"' in error.read():
+            raise
+        raise OSError(f"token request failed with HTTP {error.code}") from error
     return body.get("token") or body["access_token"]
 
 
@@ -222,7 +230,7 @@ def check(image):
             detail = f"HTTP {error.code}"
             if error.code == 404:
                 break
-        except (OSError, KeyError, ValueError) as error:
+        except (OSError, http.client.HTTPException, KeyError, ValueError) as error:
             status, detail = UNVERIFIED, str(error)
     return status, detail
 
@@ -278,7 +286,7 @@ def main():
 
     statuses = [status for status, _ in results.values()]
     if MISSING in statuses:
-        return 1
+        return 3
     if not statuses or statuses.count(UNVERIFIED) / len(statuses) > MAX_UNVERIFIED_RATIO:
         return 2
     return 0

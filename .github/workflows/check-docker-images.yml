@@ -54,7 +54,10 @@ jobs:
           fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
       - name: Update the tracking issue
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.images.outputs.status != '2'
+        # Only when the check gave an answer (0 = all found, 3 = images are missing), not when it failed.
+        if: >-
+          github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+          contains(fromJSON('["0", "3"]'), steps.images.outputs.status)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
