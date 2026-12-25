@@ -3,7 +3,7 @@
 You can obtain a temporary database in one of two ways:
 
  * **Using a specially modified JDBC URL**: after making a very simple modification to your system's JDBC URL string, Testcontainers will provide a disposable stand-in database that can be used without requiring modification to your application code.
- * **JUnit @Rule/@ClassRule**: this mode starts a database inside a container before your tests and tears it down afterwards.
+ * **Database container objects**: instantiate the container yourself and start/stop it in your test lifecycle (e.g. in `@Before`/`@After` methods).
 
 ## Database containers launched via JDBC URL scheme
 
@@ -154,12 +154,22 @@ For more information about `tmpfs` mount, see [the official Docker documentation
 
 In case you can't use the URL support, or need to fine-tune the container, you can instantiate it yourself.
 
-Add a @Rule or @ClassRule to your test class, e.g.:
+Start the container in a `@Before` method and stop it in an `@After` method, e.g.:
 
 ```java
 public class SimpleMySQLTest {
-    @Rule
-    public MySQLContainer mysql = new MySQLContainer();
+    private final MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
+
+    @Before
+    public void setUp() {
+        mysql.start();
+    }
+
+    @After
+    public void tearDown() {
+        mysql.stop();
+    }
+}
 ```
 
 Now, in your test code (or a suitable setup method), you can obtain details necessary to connect to this database:
@@ -168,12 +178,12 @@ Now, in your test code (or a suitable setup method), you can obtain details nece
  * `mysql.getUsername()` provides the username your code should pass to the driver
  * `mysql.getPassword()` provides the password your code should pass to the driver
 
-Note that if you use `@Rule`, you will be given an isolated container for each test method. If you use `@ClassRule`, you will get on isolated container for all the methods in the test class.
+Starting the container in `@Before` gives you an isolated container for each test method. To share one container across all methods in the test class, use a `static` field and start/stop it in `@BeforeClass`/`@AfterClass` instead.
 
 Examples/Tests:
 
- * [MySQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/mysql/src/test/java/org/testcontainers/junit/mysql/SimpleMySQLTest.java)
- * [PostgreSQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/postgresql/src/test/java/org/testcontainers/junit/postgresql/SimplePostgreSQLTest.java)
+ * [MySQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/mysql/src/test/java/org/testcontainers/mysql/MySQLContainerTest.java)
+ * [PostgreSQL](https://github.com/testcontainers/testcontainers-java/blob/main/modules/postgresql/src/test/java/org/testcontainers/postgresql/PostgreSQLContainerTest.java)
 
 ### Init script encoding
 
