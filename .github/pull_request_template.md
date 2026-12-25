@@ -12,7 +12,7 @@ If you are contributing a new module, please add your module name to the followi
 * `./.github/ISSUE_TEMPLATE/enhancement.yaml`
 * `./.github/ISSUE_TEMPLATE/feature.yaml`
 * `./.github/dependabot.yml`
-* `./.github/labeler.yml`
+* `./.coderabbit.yaml` (`labeling_instructions`)
 
 Also make sure that your new module has the appropriate documentation under `./docs/modules/`
 

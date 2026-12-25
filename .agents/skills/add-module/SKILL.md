@@ -85,7 +85,7 @@ Add the module, keeping alphabetical order, to:
 - [ ] `.github/ISSUE_TEMPLATE/enhancement.yaml`
 - [ ] `.github/ISSUE_TEMPLATE/feature.yaml`
 - [ ] `.github/dependabot.yml`: add `/modules/<name>` to the "Modules without additional compatibility constraints" entry, unless it needs its own ignore rules
-- [ ] `.github/labeler.yml`: a `modules/<name>` label matching `modules/<name>/**/*`
+- [ ] `.coderabbit.yaml`: a `modules/<name>` label under `labeling_instructions` that applies to changes under `modules/<name>/` (a maintainer creates the GitHub label)
 
 ## 6. Open the PR
 

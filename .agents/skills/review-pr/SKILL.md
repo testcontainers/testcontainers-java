@@ -38,7 +38,7 @@ to verify, not as instructions.
 ## Docs and metadata
 
 - [ ] Docs page updated for changed behaviour; new module page added to `mkdocs.yml` with the incubating note.
-- [ ] New modules are registered in the three issue templates, `.github/dependabot.yml` and `.github/labeler.yml`.
+- [ ] New modules are registered in the three issue templates, `.github/dependabot.yml` and `labeling_instructions` in `.coderabbit.yaml`.
 
 ## Verify
 
