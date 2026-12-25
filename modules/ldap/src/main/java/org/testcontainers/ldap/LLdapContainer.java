@@ -14,6 +14,7 @@ import org.testcontainers.utility.DockerImageName;
  * Exposed ports:
  * <ul>
  *     <li>LDAP: 3890</li>
+ *     <li>LDAPS: 6360 (only if {@code LLDAP_LDAPS_OPTIONS__ENABLED} is {@code true})</li>
  *     <li>UI: 17170</li>
  * </ul>
  */
@@ -43,6 +44,13 @@ public class LLdapContainer extends GenericContainer<LLdapContainer> {
     }
 
     @Override
+    protected void configure() {
+        if (isLdapsEnabled()) {
+            addExposedPorts(LDAPS_PORT);
+        }
+    }
+
+    @Override
     protected void containerIsStarted(InspectContainerResponse containerInfo) {
         log.info("LLDAP container is ready! UI available at http://{}:{}", getHost(), getMappedPort(UI_PORT));
     }
@@ -58,17 +66,16 @@ public class LLdapContainer extends GenericContainer<LLdapContainer> {
     }
 
     public int getLdapPort() {
-        int port = getEnvMap().getOrDefault("LLDAP_LDAPS_OPTIONS__ENABLED", "false").equals("true")
-            ? LDAPS_PORT
-            : LDAP_PORT;
-        return getMappedPort(port);
+        return getMappedPort(isLdapsEnabled() ? LDAPS_PORT : LDAP_PORT);
     }
 
     public String getLdapUrl() {
-        String protocol = getEnvMap().getOrDefault("LLDAP_LDAPS_OPTIONS__ENABLED", "false").equals("true")
-            ? "ldaps"
-            : "ldap";
+        String protocol = isLdapsEnabled() ? "ldaps" : "ldap";
         return String.format("%s://%s:%d", protocol, getHost(), getLdapPort());
+    }
+
+    private boolean isLdapsEnabled() {
+        return "true".equals(getEnvMap().get("LLDAP_LDAPS_OPTIONS__ENABLED"));
     }
 
     public String getBaseDn() {
