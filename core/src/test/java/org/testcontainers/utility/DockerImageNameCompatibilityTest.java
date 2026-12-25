@@ -115,6 +115,88 @@ class DockerImageNameCompatibilityTest {
     }
 
     @Test
+    void testDockerHubRegistryPrefixIsCompatible() {
+        assertThat(
+            DockerImageName.parse("docker.io/postgres:16-alpine").isCompatibleWith(DockerImageName.parse("postgres"))
+        )
+            .as("docker.io/postgres:16-alpine ~= postgres")
+            .isTrue();
+        assertThat(
+            DockerImageName
+                .parse("docker.io/library/postgres:16-alpine")
+                .isCompatibleWith(DockerImageName.parse("postgres"))
+        )
+            .as("docker.io/library/postgres:16-alpine ~= postgres")
+            .isTrue();
+        assertThat(
+            DockerImageName.parse("index.docker.io/postgres:16").isCompatibleWith(DockerImageName.parse("postgres"))
+        )
+            .as("index.docker.io/postgres:16 ~= postgres")
+            .isTrue();
+        assertThat(
+            DockerImageName
+                .parse("docker.io/confluentinc/cp-kafka:7.4.0")
+                .isCompatibleWith(DockerImageName.parse("confluentinc/cp-kafka"))
+        )
+            .as("docker.io/confluentinc/cp-kafka:7.4.0 ~= confluentinc/cp-kafka")
+            .isTrue();
+        assertThat(DockerImageName.parse("postgres:16").isCompatibleWith(DockerImageName.parse("docker.io/postgres")))
+            .as("postgres:16 ~= docker.io/postgres")
+            .isTrue();
+    }
+
+    @Test
+    void testDockerHubRegistryPrefixStillChecksRepositoryAndTag() {
+        assertThat(DockerImageName.parse("docker.io/mysql:8").isCompatibleWith(DockerImageName.parse("postgres")))
+            .as("docker.io/mysql:8 != postgres")
+            .isFalse();
+        assertThat(
+            DockerImageName.parse("docker.io/postgres:16").isCompatibleWith(DockerImageName.parse("postgres:15"))
+        )
+            .as("docker.io/postgres:16 != postgres:15")
+            .isFalse();
+        assertThat(DockerImageName.parse("quay.io/postgres:16").isCompatibleWith(DockerImageName.parse("postgres")))
+            .as("quay.io/postgres:16 != postgres")
+            .isFalse();
+        assertThat(
+            DockerImageName.parse("docker.io/library/mysql:8").isCompatibleWith(DockerImageName.parse("postgres"))
+        )
+            .as("docker.io/library/mysql:8 != postgres")
+            .isFalse();
+        assertThat(
+            DockerImageName
+                .parse("docker.io/library/postgres:16")
+                .isCompatibleWith(DockerImageName.parse("postgres:15"))
+        )
+            .as("docker.io/library/postgres:16 != postgres:15")
+            .isFalse();
+    }
+
+    @Test
+    void testLibraryPrefixStillChecksRepositoryAndTag() {
+        assertThat(DockerImageName.parse("library/postgres:16").isCompatibleWith(DockerImageName.parse("postgres")))
+            .as("library/postgres:16 ~= postgres")
+            .isTrue();
+        assertThat(DockerImageName.parse("postgres:16").isCompatibleWith(DockerImageName.parse("library/postgres")))
+            .as("postgres:16 ~= library/postgres")
+            .isTrue();
+        assertThat(DockerImageName.parse("library/mysql:8").isCompatibleWith(DockerImageName.parse("postgres")))
+            .as("library/mysql:8 != postgres")
+            .isFalse();
+        assertThat(DockerImageName.parse("library/postgres:16").isCompatibleWith(DockerImageName.parse("postgres:15")))
+            .as("library/postgres:16 != postgres:15")
+            .isFalse();
+        assertThat(DockerImageName.parse("library/foo/bar").isCompatibleWith(DockerImageName.parse("foo/bar")))
+            .as("library/foo/bar != foo/bar (library/ only applies to single-segment names)")
+            .isFalse();
+    }
+
+    @Test
+    void testAssertMethodAcceptsDockerHubRegistryPrefix() {
+        DockerImageName.parse("docker.io/postgres:16-alpine").assertCompatibleWith(DockerImageName.parse("postgres"));
+    }
+
+    @Test
     void testAssertMethodAcceptsCompatible() {
         DockerImageName subject = DockerImageName.parse("foo").asCompatibleSubstituteFor("bar");
         subject.assertCompatibleWith(DockerImageName.parse("bar"));
