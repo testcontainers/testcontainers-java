@@ -77,14 +77,9 @@ public class Neo4jContainer<S extends Neo4jContainer<S>> extends GenericContaine
     private final Set<String> labsPlugins = new HashSet<>();
 
     /**
-     * Default wait strategies
+     * Waits for the Bolt port. This object is shared, so the containers use their own one instead.
      */
-    public static final WaitStrategy WAIT_FOR_BOLT = new LogMessageWaitStrategy()
-        .withRegEx(String.format(".*Bolt enabled on .*:%d\\.\n", DEFAULT_BOLT_PORT));
-
-    private static final WaitStrategy WAIT_FOR_HTTP = new HttpWaitStrategy()
-        .forPort(DEFAULT_HTTP_PORT)
-        .forStatusCodeMatching(response -> response == HttpURLConnection.HTTP_OK);
+    public static final WaitStrategy WAIT_FOR_BOLT = waitForBolt();
 
     /**
      * Creates a Neo4jContainer using the official Neo4j docker image.
@@ -117,8 +112,8 @@ public class Neo4jContainer<S extends Neo4jContainer<S>> extends GenericContaine
 
         this.waitStrategy =
             new WaitAllStrategy()
-                .withStrategy(WAIT_FOR_BOLT)
-                .withStrategy(WAIT_FOR_HTTP)
+                .withStrategy(waitForBolt())
+                .withStrategy(waitForHttp())
                 .withStartupTimeout(Duration.ofMinutes(2));
 
         addExposedPorts(DEFAULT_BOLT_PORT, DEFAULT_HTTP_PORT, DEFAULT_HTTPS_PORT);
@@ -168,6 +163,19 @@ public class Neo4jContainer<S extends Neo4jContainer<S>> extends GenericContaine
     }
 
     /**
+     * A wait strategy keeps the timeout and the target of its container, so every container needs its own one.
+     */
+    private static WaitStrategy waitForBolt() {
+        return new LogMessageWaitStrategy().withRegEx(String.format(".*Bolt enabled on .*:%d\\.\n", DEFAULT_BOLT_PORT));
+    }
+
+    private static WaitStrategy waitForHttp() {
+        return new HttpWaitStrategy()
+            .forPort(DEFAULT_HTTP_PORT)
+            .forStatusCodeMatching(response -> response == HttpURLConnection.HTTP_OK);
+    }
+
+    /**
      * Update the default Neo4jContainer wait strategy based on the exposed ports.
      * Still possible to override the startup timeout before starting the container via {@link WaitStrategy#withStartupTimeout(Duration)}.
      */
@@ -180,10 +188,10 @@ public class Neo4jContainer<S extends Neo4jContainer<S>> extends GenericContaine
 
         if (onlyBoltExposed) {
             this.waitStrategy =
-                new WaitAllStrategy().withStrategy(WAIT_FOR_BOLT).withStartupTimeout(Duration.ofMinutes(2));
+                new WaitAllStrategy().withStrategy(waitForBolt()).withStartupTimeout(Duration.ofMinutes(2));
         } else if (onlyHttpExposed) {
             this.waitStrategy =
-                new WaitAllStrategy().withStrategy(WAIT_FOR_HTTP).withStartupTimeout(Duration.ofMinutes(2));
+                new WaitAllStrategy().withStrategy(waitForHttp()).withStartupTimeout(Duration.ofMinutes(2));
         }
     }
 

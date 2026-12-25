@@ -31,7 +31,12 @@ class KafkaHelper {
         "while [ ! -f " + STARTER_SCRIPT + " ]; do sleep 0.1; done; " + STARTER_SCRIPT,
     };
 
-    static final WaitStrategy WAIT_STRATEGY = Wait.forLogMessage(".*Transitioning from RECOVERY to RUNNING.*", 1);
+    /**
+     * A wait strategy keeps the timeout and the target of its container, so every container needs its own one.
+     */
+    static WaitStrategy waitStrategy() {
+        return Wait.forLogMessage(".*Transitioning from RECOVERY to RUNNING.*", 1);
+    }
 
     static Map<String, String> envVars() {
         Map<String, String> envVars = new HashMap<>();

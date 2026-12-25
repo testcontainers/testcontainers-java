@@ -44,7 +44,7 @@ public class KafkaContainer extends GenericContainer<KafkaContainer> {
         withEnv(KafkaHelper.envVars());
 
         withCommand(KafkaHelper.COMMAND);
-        waitingFor(KafkaHelper.WAIT_STRATEGY);
+        waitingFor(KafkaHelper.waitStrategy());
     }
 
     @Override

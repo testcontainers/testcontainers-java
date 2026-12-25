@@ -6,6 +6,8 @@ import org.testcontainers.KCatContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.SocatContainer;
 
+import java.time.Duration;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class KafkaContainerTest extends AbstractKafka {
@@ -58,6 +60,19 @@ class KafkaContainerTest extends AbstractKafka {
 
             String bootstrapServers = String.format("%s:%s", socat.getHost(), socat.getMappedPort(2000));
             testKafkaFunctionality(bootstrapServers);
+        }
+    }
+
+    @Test
+    void shouldNotUseStartupTimeoutOfOtherContainer() {
+        try (
+            KafkaContainer kafka = new KafkaContainer("apache/kafka-native:3.8.0");
+            // Never started, the timeout is only for this container
+            KafkaContainer other = new KafkaContainer("apache/kafka-native:3.8.0").withStartupTimeout(Duration.ZERO)
+        ) {
+            kafka.start();
+
+            assertThat(kafka.isRunning()).isTrue();
         }
     }
 }
