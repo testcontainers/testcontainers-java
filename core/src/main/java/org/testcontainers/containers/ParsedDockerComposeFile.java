@@ -175,8 +175,16 @@ class ParsedDockerComposeFile {
 
         if (buildNode instanceof Map) {
             final Map<?, ?> buildElement = (Map<?, ?>) buildNode;
-            final Object dockerfileRelativePath = buildElement.get("dockerfile");
-            final Object contextRelativePath = buildElement.get("context");
+            // As in Compose, the context defaults to the directory of the compose file,
+            // and the Dockerfile defaults to `Dockerfile` in the context
+            Object dockerfileRelativePath = buildElement.get("dockerfile");
+            if (dockerfileRelativePath == null) {
+                dockerfileRelativePath = "Dockerfile";
+            }
+            Object contextRelativePath = buildElement.get("context");
+            if (contextRelativePath == null) {
+                contextRelativePath = ".";
+            }
             if (dockerfileRelativePath instanceof String && contextRelativePath instanceof String) {
                 dockerfilePath =
                     composeFile
