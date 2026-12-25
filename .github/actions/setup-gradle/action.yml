@@ -3,6 +3,11 @@ description: Sets up Gradle Action
 runs:
   using: "composite"
   steps:
+    # Gradle retries 429 and 5xx responses and timeouts, but by default gives up after about 3 seconds (3 attempts).
+    # Maven Central rate limits shared runners for longer than that, so wait up to about 30 seconds (6 attempts).
+    - name: Make Gradle more patient with failing downloads
+      shell: bash
+      run: echo "GRADLE_OPTS=$GRADLE_OPTS -Dorg.gradle.internal.repository.max.tentatives=6" >> "$GITHUB_ENV"
     - name: Setup Gradle Build Action
       uses: gradle/actions/setup-gradle@v6
       with:
