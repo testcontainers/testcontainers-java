@@ -66,10 +66,11 @@ class Neo4jContainerTest {
 
     @Test
     void shouldNotUseStartupTimeoutOfOtherContainer() {
-        try (Neo4jContainer neo4j = new Neo4jContainer("neo4j:4.4")) {
+        try (
+            Neo4jContainer neo4j = new Neo4jContainer("neo4j:4.4");
             // Never started, the timeout is only for this container
-            new Neo4jContainer("neo4j:4.4").withStartupTimeout(Duration.ZERO);
-
+            Neo4jContainer other = new Neo4jContainer("neo4j:4.4").withStartupTimeout(Duration.ZERO)
+        ) {
             neo4j.start();
 
             assertThat(neo4j.isRunning()).isTrue();

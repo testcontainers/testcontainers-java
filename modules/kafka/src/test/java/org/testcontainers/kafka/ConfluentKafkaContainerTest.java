@@ -126,10 +126,12 @@ class ConfluentKafkaContainerTest extends AbstractKafka {
 
     @Test
     void shouldNotUseStartupTimeoutOfOtherContainer() {
-        try (ConfluentKafkaContainer kafka = new ConfluentKafkaContainer("confluentinc/cp-kafka:7.4.0")) {
+        try (
+            ConfluentKafkaContainer kafka = new ConfluentKafkaContainer("confluentinc/cp-kafka:7.4.0");
             // Never started, the timeout is only for this container
-            new ConfluentKafkaContainer("confluentinc/cp-kafka:7.4.0").withStartupTimeout(Duration.ZERO);
-
+            ConfluentKafkaContainer other = new ConfluentKafkaContainer("confluentinc/cp-kafka:7.4.0")
+                .withStartupTimeout(Duration.ZERO)
+        ) {
             kafka.start();
 
             assertThat(kafka.isRunning()).isTrue();

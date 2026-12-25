@@ -65,10 +65,11 @@ class KafkaContainerTest extends AbstractKafka {
 
     @Test
     void shouldNotUseStartupTimeoutOfOtherContainer() {
-        try (KafkaContainer kafka = new KafkaContainer("apache/kafka-native:3.8.0")) {
+        try (
+            KafkaContainer kafka = new KafkaContainer("apache/kafka-native:3.8.0");
             // Never started, the timeout is only for this container
-            new KafkaContainer("apache/kafka-native:3.8.0").withStartupTimeout(Duration.ZERO);
-
+            KafkaContainer other = new KafkaContainer("apache/kafka-native:3.8.0").withStartupTimeout(Duration.ZERO)
+        ) {
             kafka.start();
 
             assertThat(kafka.isRunning()).isTrue();
