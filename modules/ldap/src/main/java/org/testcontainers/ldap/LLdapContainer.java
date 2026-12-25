@@ -75,7 +75,7 @@ public class LLdapContainer extends GenericContainer<LLdapContainer> {
     }
 
     private boolean isLdapsEnabled() {
-        return getEnvMap().getOrDefault("LLDAP_LDAPS_OPTIONS__ENABLED", "false").equals("true");
+        return "true".equals(getEnvMap().get("LLDAP_LDAPS_OPTIONS__ENABLED"));
     }
 
     public String getBaseDn() {
