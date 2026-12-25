@@ -54,10 +54,8 @@ public class CockroachContainer extends JdbcDatabaseContainer<CockroachContainer
         dockerImageName.assertCompatibleWith(DEFAULT_IMAGE_NAME);
         this.isVersionGreaterThanOrEqualTo221 = isVersionGreaterThanOrEqualTo221(dockerImageName);
 
-        WaitAllStrategy waitStrategy = new WaitAllStrategy();
-        waitStrategy.withStrategy(
-            Wait.forHttp("/health").forPort(REST_API_PORT).forStatusCode(200).withStartupTimeout(Duration.ofMinutes(1))
-        );
+        WaitAllStrategy waitStrategy = new WaitAllStrategy().withStartupTimeout(Duration.ofMinutes(1));
+        waitStrategy.withStrategy(Wait.forHttp("/health").forPort(REST_API_PORT).forStatusCode(200));
         if (this.isVersionGreaterThanOrEqualTo221) {
             waitStrategy.withStrategy(Wait.forSuccessfulCommand("[ -f ./init_success ] || { exit 1; }"));
         }
