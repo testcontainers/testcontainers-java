@@ -146,6 +146,8 @@ class SetupDockerHostTest(unittest.TestCase):
         self.assertFalse(self.check("{run: 'echo \"DOCKER_HOST=%s\" >> \"$GITHUB_ENV\"'}" % self.SOCK))
         self.assertFalse(self.check("{run: 'printf \"DOCKER_HOST=%%s\\n\" \"%s\" >> $GITHUB_ENV'}" % self.SOCK))
         self.assertFalse(self.check("{run: 'echo \" # note\"; DOCKER_HOST=%s ./gradlew test'}" % self.SOCK))
+        multiline = "{run: \"echo 'first line\\n # note'; DOCKER_HOST=%s ./gradlew test\"}" % self.SOCK
+        self.assertFalse(self.check(multiline))
 
     def test_rejected_handoffs(self):
         self.assertTrue(self.check(None))

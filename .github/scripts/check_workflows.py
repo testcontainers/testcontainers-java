@@ -173,9 +173,10 @@ def local_action_runs(uses, seen=None):
 
 def strip_comments(script):
     """Drop shell comments: a `#` at the start of a word, outside quotes."""
-    lines = []
+    lines, quote = [], None
     for line in script.splitlines():
-        quote, escaped, kept = None, False, []
+        # A quoted string can span lines, so the quote state carries over.
+        escaped, kept = False, []
         for index, char in enumerate(line):
             if escaped:
                 escaped = False
