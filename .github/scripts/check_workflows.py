@@ -46,11 +46,25 @@ def tracked_files():
 
 
 def gh_glob_to_regex(pattern):
-    """Translate a GitHub Actions / minimatch glob into a regex."""
+    """Translate a GitHub Actions / minimatch glob (without a leading `!`) into a regex.
+
+    Supports `**`, `*`, `?` and bracket classes such as `[a-z]` or `[!a-z]`.
+    """
     regex = ""
     i = 0
     while i < len(pattern):
         c = pattern[i]
+        if c == "[":
+            end = pattern.find("]", i + 2)
+            if end != -1:
+                body = pattern[i + 1 : end]
+                negate = body[:1] in ("!", "^")
+                if negate:
+                    body = body[1:]
+                body = body.replace("\\", "\\\\").replace("^", "\\^")
+                regex += f"[{'^' if negate else ''}{body}]"
+                i = end + 1
+                continue
         if pattern.startswith("**/", i):
             regex += "(?:.*/)?"
             i += 3
@@ -100,9 +114,19 @@ def check_default_shell(path, workflow, errors):
                     break
 
 
+def matches(patterns, file):
+    """Ordered match like GitHub's `paths` filter and the labeler: a later `!pattern` excludes again."""
+    matched = False
+    for pattern in patterns:
+        negated = pattern.startswith("!")
+        if gh_glob_to_regex(pattern[1:] if negated else pattern).match(file):
+            matched = not negated
+    return matched
+
+
 def check_continue_on_error(path, text, errors):
     for number, line in enumerate(text.splitlines(), start=1):
-        if re.match(r"\s*continue-on-error\s*:", line) and "allow-continue-on-error:" not in line:
+        if re.match(r"\s*continue-on-error\s*:", line) and not re.search(r"allow-continue-on-error:\s*\S", line):
             errors.append(
                 f"{path}:{number}: `continue-on-error` makes a failing job report success. "
                 f"If that is really wanted, say why with `# allow-continue-on-error: <reason>`"
@@ -119,18 +143,23 @@ def check_branch_filters(path, workflow, errors):
                     errors.append(f"{path}: `{event}.{key}` names branch `{branch}`, which doesn't exist")
 
 
-def check_path_filters(path, workflow, files, errors):
+def check_path_filters(path, workflow, text, files, errors):
     build_inputs = [f for f in files if BUILD_INPUT.search(f)]
+    runs_build = "gradlew" in text
     for event, config in triggers(workflow).items():
-        if not isinstance(config, dict) or "paths-ignore" not in config:
+        if not isinstance(config, dict):
             continue
-        for pattern in config["paths-ignore"]:
+        for pattern in config.get("paths-ignore") or []:
             regex = gh_glob_to_regex(pattern)
             skipped = [f for f in build_inputs if regex.match(f)]
             if skipped:
                 errors.append(
                     f"{path}: `{event}.paths-ignore: {pattern}` skips CI for build inputs, e.g. {skipped[0]}"
                 )
+        if runs_build and "paths" in config:
+            skipped = [f for f in build_inputs if not matches(config["paths"], f)]
+            if skipped:
+                errors.append(f"{path}: `{event}.paths` skips this build for build inputs, e.g. {skipped[0]}")
 
 
 def check_setup_docker_host(path, workflow, errors):
@@ -141,9 +170,15 @@ def check_setup_docker_host(path, workflow, errors):
                 continue
             if str((step.get("with") or {}).get("set-host", "")).lower() == "true":
                 continue
-            step_id = step.get("id")
-            later = yaml.safe_dump(steps[index + 1 :])
-            if not step_id or f"steps.{step_id}.outputs.sock" not in later.replace(" ", ""):
+            sock = r"\$\{\{\s*steps\.%s\.outputs\.sock\s*\}\}" % re.escape(str(step.get("id")))
+            # The socket must reach the test steps as DOCKER_HOST: through the job's env, a later
+            # step's env, or an export to $GITHUB_ENV. Any other mention (e.g. an echo) doesn't count.
+            envs = [job.get("env") or {}] + [s.get("env") or {} for s in steps[index + 1 :]]
+            exported = any(
+                re.search(r"DOCKER_HOST=[\"']?" + sock + r".*GITHUB_ENV", str(s.get("run", "")))
+                for s in steps[index + 1 :]
+            )
+            if not exported and not any(re.search(sock, str(env.get("DOCKER_HOST", ""))) for env in envs):
                 errors.append(
                     f"{path}: job `{job_name}` installs Docker with docker/setup-docker-action but neither sets "
                     f"`set-host: true` nor passes `steps.<id>.outputs.sock` as DOCKER_HOST, so tests silently "
@@ -159,6 +194,43 @@ def labeler_major_version():
     return None
 
 
+BRANCH_RULES = ("base-branch", "head-branch")
+GROUPS = ("any", "all")
+
+
+def labeler_globs(label, rules, v5_format, errors):
+    """Collect the file globs of a label, checking the rules use the labeler version's format."""
+    globs = []
+
+    def bad():
+        errors.append(f".github/labeler.yml: label `{label}` doesn't use the format of the labeler action in use")
+
+    def walk(rule):
+        if isinstance(rule, list):
+            for item in rule:
+                walk(item)
+        elif isinstance(rule, str) and not v5_format:
+            globs.append(rule)
+        elif isinstance(rule, dict) and v5_format:
+            for key, value in rule.items():
+                if key in GROUPS:
+                    walk(value)
+                elif key == "changed-files":
+                    for matcher in value:
+                        for patterns in matcher.values():
+                            globs.extend([patterns] if isinstance(patterns, str) else patterns)
+                elif key not in BRANCH_RULES:
+                    bad()
+        elif isinstance(rule, dict) and not v5_format and set(rule) <= set(GROUPS):
+            for value in rule.values():
+                walk(value)
+        else:
+            bad()
+
+    walk(rules)
+    return globs
+
+
 def check_labeler(files, errors):
     labeler = ROOT / ".github" / "labeler.yml"
     if not labeler.exists():
@@ -166,24 +238,20 @@ def check_labeler(files, errors):
     v5_format = (labeler_major_version() or 0) >= 5
     config = load_yaml(labeler)
     for label, rules in config.items():
-        globs = []
-        for rule in [rules] if isinstance(rules, str) else rules:
-            if isinstance(rule, str) and not v5_format:
-                globs.append(rule)
-            elif isinstance(rule, dict) and "changed-files" in rule:
-                for matcher in rule["changed-files"]:
-                    for patterns in matcher.values():
-                        globs.extend([patterns] if isinstance(patterns, str) else patterns)
-            else:
-                errors.append(f".github/labeler.yml: label `{label}` doesn't use the format of the labeler action in use")
+        globs = labeler_globs(label, rules, v5_format, errors)
         for pattern in globs:
-            if not any(gh_glob_to_regex(pattern).match(f) for f in files):
+            positive = pattern[1:] if pattern.startswith("!") else pattern
+            if not any(gh_glob_to_regex(positive).match(f) for f in files):
                 errors.append(f".github/labeler.yml: `{label}` glob `{pattern}` matches no file")
-        module = re.fullmatch(r"modules/([\w-]+)", str(label))
-        if module:
-            source = next((f for f in files if f.startswith(f"modules/{module.group(1)}/src/main/")), None)
-            if source and not any(gh_glob_to_regex(p).match(source) for p in globs):
-                errors.append(f".github/labeler.yml: `{label}` globs don't match the module's sources, e.g. {source}")
+        # A label that points at a module directory must cover that module's main sources.
+        # Read the module directories from the globs, as label names don't always equal them
+        # (e.g. `modules/postgres` labels modules/postgresql).
+        module_dirs = {m.group(1) for g in globs for m in [re.match(r"!?modules/([\w-]+)/", g)] if m}
+        for module_dir in sorted(module_dirs):
+            sources = [f for f in files if f.startswith(f"modules/{module_dir}/src/main/")]
+            missed = next((f for f in sources if not matches(globs, f)), None)
+            if missed:
+                errors.append(f".github/labeler.yml: `{label}` globs don't match the module's sources, e.g. {missed}")
 
 
 PINNED = re.compile(r"uses:\s*([\w.-]+/[\w.-]+)(?:/[^@\s]*)?@([0-9a-f]{40})\s*#\s*(v?\d[\w.-]*)")
@@ -222,7 +290,7 @@ def main():
         check_default_shell(path, workflow, errors)
         check_continue_on_error(path, text, errors)
         check_branch_filters(path, workflow, errors)
-        check_path_filters(path, workflow, files, errors)
+        check_path_filters(path, workflow, text, files, errors)
         check_setup_docker_host(path, workflow, errors)
         if online:
             check_pinned_versions(path, text, errors)
