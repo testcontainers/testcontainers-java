@@ -25,5 +25,6 @@ public class SimpleMySQLTest {
 }
 ```
 
-Use `@Before` and `@After` instead to get a fresh container for every test method.
+For a fresh container in every test method, make the container field and both methods non-static and use `@Before`
+and `@After` instead.
 The [singleton container pattern](manual_lifecycle_control.md#singleton-containers) also works with JUnit 4.

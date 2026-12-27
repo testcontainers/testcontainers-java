@@ -72,8 +72,13 @@ class Junit4Test(unittest.TestCase):
             self.assertTrue(self.errors("modules/vault.md", text), text)
             self.assertTrue(self.errors("test_framework_integration/junit_4.md", text), text)
 
+    def test_files_outside_docs(self):
+        errors = []
+        check_docs.check_junit4(check_docs.ROOT / "README.md", "Works with JUnit 4", errors)
+        self.assertTrue(errors)
+
     def test_junit_4_only_on_its_own_page(self):
-        for text in ("for JUnit4 and JUnit5 tests", "coupled with the JUnit 4.x rule API", "JUnit 4"):
+        for text in ("for JUnit4 and JUnit5 tests", "coupled with the JUnit 4.x rule API", "JUnit 4", "Use JUnit 4.13.2"):
             self.assertTrue(self.errors("modules/hivemq.md", text), text)
             self.assertFalse(self.errors("test_framework_integration/junit_4.md", text), text)
         for text in ("JUnit 5", "JUnit 40 years", "@Container", "@Rules engine"):
@@ -99,6 +104,13 @@ class SnippetSourcesBuiltTest(unittest.TestCase):
                 check_docs.check_snippet_sources_are_built(page, text, {root / "docs" / "examples" / "built"}, errors)
                 self.assertEqual(len(errors), 1)
                 self.assertIn("docs/examples/dropped", errors[0])
+
+                rule = root / "docs" / "examples" / "built" / "src" / "test" / "java" / "ExampleTest.java"
+                rule.write_text("class ExampleTest {\n    // usage {\n    @Rule\n    int x;\n    // }\n}\n", encoding="utf-8")
+                errors = []
+                text = "<!--codeinclude-->\n%s inside_block:usage\n<!--/codeinclude-->\n" % (link % "built")
+                check_docs.check_snippet_sources_are_built(page, text, {root / "docs" / "examples" / "built"}, errors)
+                self.assertIn("JUnit 4 rules", " ".join(errors))
             finally:
                 check_docs.ROOT = saved
 

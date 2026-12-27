@@ -44,7 +44,7 @@ DOCS = ROOT / "docs"
 # Pages that may mention JUnit 4, to explain how to use Testcontainers without its old integration.
 PAGES_ABOUT_JUNIT_4 = {"test_framework_integration/junit_4.md"}
 JUNIT_4_RULE = re.compile(r"@(?:Class)?Rule\b")
-JUNIT_4 = re.compile(r"\bJUnit[ -]?4(?![\d.]*\d)|\bJUnit[ -]?4\.x\b", re.I)
+JUNIT_4 = re.compile(r"\bJUnit[ -]?4(?!\d)", re.I)
 SOURCE_SUFFIXES = (".java", ".kt", ".groovy")
 
 # Projects that exist in the build but are never published.
@@ -255,7 +255,7 @@ def check_junit4(md_file, text, errors):
                 f"{rel}:{number}: JUnit 4 rules (`@Rule`/`@ClassRule`) aren't supported since 2.0. "
                 f"Show the JUnit 5 extension (`@Container`) or manual lifecycle control instead"
             )
-        elif JUNIT_4.search(line) and md_file.relative_to(DOCS).as_posix() not in PAGES_ABOUT_JUNIT_4:
+        elif JUNIT_4.search(line) and rel not in {f"docs/{page}" for page in PAGES_ABOUT_JUNIT_4}:
             errors.append(
                 f"{rel}:{number}: Testcontainers has no JUnit 4 integration since 2.0. Only "
                 f"{', '.join(sorted(PAGES_ABOUT_JUNIT_4))} should talk about JUnit 4"
@@ -279,6 +279,15 @@ def check_snippet_sources_are_built(md_file, text, projects, errors):
             if target.suffix not in SOURCE_SUFFIXES or not target.is_file():
                 continue
             project = next((p for p in target.parents if (p / "build.gradle").is_file() or (p / "build.gradle.kts").is_file()), None)
+            selectors = {
+                k: v for k, v in snippet_params(snippet.group("params")).items() if k in ("block", "inside_block") and v
+            }
+            source = target.read_text(encoding="utf-8")
+            if JUNIT_4_RULE.search(select(source, **selectors) if selectors else source):
+                errors.append(
+                    f"{md_file.relative_to(ROOT)}: [{snippet.group('title')}]({snippet.group('filename')}) comes from "
+                    f"code that uses JUnit 4 rules (`@Rule`/`@ClassRule`), which aren't supported since 2.0"
+                )
             if project not in projects:
                 errors.append(
                     f"{md_file.relative_to(ROOT)}: [{snippet.group('title')}]({snippet.group('filename')}) comes from "

@@ -7,6 +7,8 @@ See [Database containers](./index.md) for documentation and usage that is common
 
 ## Usage example
 
+The examples use the [JUnit 5 extension](../../test_framework_integration/junit_5.md) (`testcontainers-junit-jupiter`) and [AssertJ](https://assertj.github.io/doc/).
+
 Running Presto as a stand-in for in a test:
 
 ```java
