@@ -37,7 +37,9 @@ Usage: bump_test_images.py <module directory>...
 
 import json
 import re
+import socket
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -96,9 +98,28 @@ def split_registry(image):
     return "registry-1.docker.io", image if "/" in image else "library/" + image
 
 
+class NotARegistry(Exception):
+    """The name doesn't resolve to an image we can list: it's a string that only looks like
+    one (a host:port, a network alias), or a private repository."""
+
+
 def http_get(url, token=None):
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
-    return urllib.request.urlopen(request, timeout=30)
+    for attempt in range(3):
+        try:
+            return urllib.request.urlopen(request, timeout=30)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500:
+                raise
+            error = e
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, socket.gaierror):
+                raise NotARegistry(f"{url}: host doesn't resolve") from e
+            error = e
+        except (TimeoutError, ConnectionError) as e:
+            error = e
+        time.sleep(5 * (attempt + 1))
+    raise error
 
 
 def fetch_token(challenge):
@@ -121,10 +142,17 @@ def list_tags(image):
         try:
             response = http_get(url, token)
         except urllib.error.HTTPError as e:
-            if e.code != 401 or token:
+            if e.code in (401, 403) and token:
+                raise NotARegistry(f"{image} can't be listed anonymously") from e
+            if e.code != 401:
                 raise
             token = fetch_token(e.headers.get("WWW-Authenticate"))
-            response = http_get(url, token)
+            try:
+                response = http_get(url, token)
+            except urllib.error.HTTPError as e2:
+                if e2.code in (401, 403):
+                    raise NotARegistry(f"{image} can't be listed anonymously") from e2
+                raise
         with response:
             tags.extend(json.load(response).get("tags") or [])
             link = re.search(r'<([^>]+)>;\s*rel="next"', response.headers.get("Link") or "")
@@ -155,6 +183,9 @@ def newest_of_same_shape(tag, tags):
     return best
 
 
+# Lookups that failed for a reason other than "this is not a listable image" (timeouts, rate
+# limits, server errors). The other images are still processed, but the run fails at the end, so
+# a registry outage can't pass as "no newer images" or "all pinned tags exist".
 unverified = set()
 
 
@@ -163,7 +194,9 @@ def newest(image, tag):
         return None
     try:
         return newest_of_same_shape(tag, list_tags(image))
-    except Exception as e:  # The canary should still run the other images, but say what it couldn't check.
+    except NotARegistry:
+        return None
+    except Exception as e:
         unverified.add(f"{image}: {e}")
         return None
 
@@ -294,11 +327,12 @@ def check_pinned(directories):
                 continue  # host:port, not image:tag
             try:
                 tags = list_tags(image)
+            except NotARegistry:
+                continue
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     missing.append(f"{source}: {image} no longer exists")
                 else:
-                    # Often not an image at all, or a registry that can't be listed anonymously.
                     unverified.add(f"{image}: HTTP {e.code}")
                 continue
             except Exception as e:
@@ -308,28 +342,29 @@ def check_pinned(directories):
                 missing.append(f"{source}: {image}:{tag} no longer exists")
     for problem in sorted(set(missing)):
         print(f"::error::{problem}")
-    report_unverified()
-    return 1 if missing else 0
+    return 1 if report_unverified() or missing else 0
 
 
 def report_unverified():
-    # Not a failure: many are strings that only look like images. But don't let them pass unseen.
     for problem in sorted(unverified):
-        print(f"::warning::could not check {problem}")
+        print(f"::error::could not check {problem}")
     if unverified:
-        print(f"{len(unverified)} image(s) could not be checked, see the warnings above")
+        print(f"{len(unverified)} image(s) could not be checked, so this result is incomplete")
+    return bool(unverified)
 
 
 def main():
     if sys.argv[1:2] == ["--check-pinned"]:
         return check_pinned(sys.argv[2:])
     for module_dir in sys.argv[1:]:
+        if not Path(module_dir, "src", "test").is_dir():
+            print(f"::error::{module_dir} is not a module with tests")
+            return 1
         changes = bump(module_dir)
         print(f"{module_dir}: " + ("no newer images" if not changes else ""))
         for change in sorted(changes):
             print(f"  {change}")
-    report_unverified()
-    return 0
+    return 1 if report_unverified() else 0
 
 
 if __name__ == "__main__":

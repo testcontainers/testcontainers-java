@@ -85,10 +85,13 @@ jobs:
           GRADLE_TASK: ${{ matrix.gradle_args }}
         run: |
           set -euo pipefail
-          MODULE="${GRADLE_TASK#:testcontainers-}"
+          MODULE="${GRADLE_TASK#:}"
+          MODULE="${MODULE#testcontainers-}"
           MODULE="${MODULE%%:*}"
           python3 .github/scripts/bump_test_images.py "modules/$MODULE" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Run the module's tests
+        # Still test the images that were updated when some lookups failed; the job fails either way.
+        if: ${{ !cancelled() }}
         env:
           READ_ONLY_REMOTE_GRADLE_CACHE: true
         run: ./gradlew --no-daemon --continue --scan -Dorg.gradle.caching=false ${{ matrix.gradle_args }}
