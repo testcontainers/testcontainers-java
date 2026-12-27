@@ -19,9 +19,12 @@ becomes the newest `X.Y.Z-slim`, never a release candidate or another variant.
 Tags without a version number are left alone, and so are the images
 Testcontainers itself runs.
 
-Image references are found in string literals, `parse("repo").withTag("tag")`,
-`IMAGE_CONSTANT.withTag("tag")`, `jdbc:tc:<database>:<tag>` URLs, Dockerfile
-`FROM` lines and Compose `image:` lines. Mark a line with `image-check: not pulled`
+Image references are found in string literals, `parse("repo").withTag("tag")`
+(also split over lines), `IMAGE_CONSTANT.withTag("tag")`, `.withTag(VERSION)` with
+`VERSION = "tag"` in the same file, `jdbc:tc:<database>:<tag>` URLs, Dockerfile
+`FROM` lines and Compose `image:` lines. When a tag is rewritten, string literals in
+the same file that equal its version (`isEqualTo("1.7.4")`) are rewritten with it,
+since tests often assert the version the server reports. Mark a line with `image-check: not pulled`
 (on it or the line before), or a file with `image-check: file not pulled`, when
 its image names are only parsed or validated, never pulled. Those are neither
 rewritten nor checked.
@@ -35,6 +38,7 @@ Usage: bump_test_images.py <module directory>...
        bump_test_images.py --check-pinned <directory>...
 """
 
+import bisect
 import json
 import re
 import socket
@@ -81,6 +85,9 @@ JDBC_IMAGES = {
 # IMAGE = DockerImageName.parse("repo"), used elsewhere as IMAGE.withTag("tag")
 IMAGE_CONSTANT = re.compile(r'(\w+)\s*=\s*DockerImageName\s*\.parse\("(%s)(?::%s)?"\)\s*;' % (REPO, TAG))
 CONSTANT_WITH_TAG = re.compile(r'((?:\w+\.)?(\w+)\.withTag\(")(%s)(")' % TAG)
+# VERSION = "tag", used as parse("repo").withTag(VERSION) or IMAGE.withTag(VERSION)
+TAG_CONSTANT = re.compile(r'\b(\w+)\s*=\s*"(%s)"\s*;' % TAG)
+WITH_TAG_CONSTANT = re.compile(r'(?:parse\("(%s)"\)|\b(\w+))\s*\.withTag\(\s*(?:\w+\.)?([A-Za-z_]\w*)\s*\)' % REPO)
 SKIPPED_REPOSITORIES = re.compile(r"^(docker\.io/)?testcontainers/")
 # On a line or the line before it: an image name that is only validated, never pulled.
 NOT_PULLED = "image-check: not pulled"
@@ -104,10 +111,12 @@ class NotARegistry(Exception):
 
 
 def http_get(url, token=None):
+    """Return (JSON body, headers). The body is read inside the retry loop, as it can time out too."""
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
     for attempt in range(3):
         try:
-            return urllib.request.urlopen(request, timeout=30)
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.loads(response.read()), response.headers
         except urllib.error.HTTPError as e:
             if e.code != 429 and e.code < 500:
                 raise
@@ -127,8 +136,12 @@ def fetch_token(challenge):
         raise RuntimeError(f"unsupported registry authentication: {challenge}")
     params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
     realm = params.pop("realm")
-    with http_get(realm + "?" + urllib.parse.urlencode(params)) as response:
-        body = json.load(response)
+    try:
+        body, _ = http_get(realm + "?" + urllib.parse.urlencode(params))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise NotARegistry(f"{realm} denies an anonymous token") from e
+        raise
     return body.get("token") or body.get("access_token")
 
 
@@ -151,22 +164,21 @@ def _list_tags(image):
     token, tags = None, []
     for _ in range(100):
         try:
-            response = http_get(url, token)
+            body, headers = http_get(url, token)
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403) and token:
+            if e.code == 403 or (e.code == 401 and token):
                 raise NotARegistry(f"{image} can't be listed anonymously") from e
             if e.code != 401:
                 raise
             token = fetch_token(e.headers.get("WWW-Authenticate"))
             try:
-                response = http_get(url, token)
+                body, headers = http_get(url, token)
             except urllib.error.HTTPError as e2:
                 if e2.code in (401, 403):
                     raise NotARegistry(f"{image} can't be listed anonymously") from e2
                 raise
-        with response:
-            tags.extend(json.load(response).get("tags") or [])
-            link = re.search(r'<([^>]+)>;\s*rel="next"', response.headers.get("Link") or "")
+        tags.extend(body.get("tags") or [])
+        link = re.search(r'<([^>]+)>;\s*rel="next"', headers.get("Link") or "")
         if not link:
             break
         url = urllib.parse.urljoin(f"https://{registry}", link.group(1))
@@ -224,37 +236,50 @@ def image_constants(sources):
     return constants
 
 
-def find_images(line, constants):
-    """Yield (start, end, image, tag, rebuild) for each image reference on a line.
+def find_images(text, constants):
+    """Yield (start, end, image, tag, rebuild, at) for each image reference in a file's text.
 
-    rebuild(new_tag) returns the text that replaces line[start:end].
+    rebuild(new_tag) returns the text that replaces text[start:end]. `at` is where the reference
+    is, which decides whether an `image-check: not pulled` marker applies to it. For a tag held in
+    a String constant (`.withTag(VERSION)`), start and end are the constant's literal.
     """
     for pattern in IMAGE_PATTERNS:
-        for m in pattern.finditer(line):
+        for m in pattern.finditer(text):
             before, image, after = m.group(1), m.group(2), m.groups()[-1]
             middle = m.group(3) if len(m.groups()) == 5 else ":"
             tag = m.group(4) if len(m.groups()) == 5 else m.group(3)
-            yield m.start(), m.end(), image, tag, (lambda t, b=before, i=image, mid=middle, a=after: f"{b}{i}{mid}{t}{a}")
-    for m in JDBC_URL.finditer(line):
+            rebuild = lambda t, b=before, i=image, mid=middle, a=after: f"{b}{i}{mid}{t}{a}"  # noqa: E731
+            yield m.start(), m.end(), image, tag, rebuild, m.start()
+    for m in JDBC_URL.finditer(text):
         image = JDBC_IMAGES.get(m.group(2))
         if image:
-            yield m.start(), m.end(), image, m.group(4), (lambda t, m=m: f"{m.group(1)}{m.group(2)}{m.group(3)}{t}")
-    for m in CONSTANT_WITH_TAG.finditer(line):
+            yield m.start(), m.end(), image, m.group(4), (lambda t, m=m: f"{m.group(1)}{m.group(2)}{m.group(3)}{t}"), m.start()
+    for m in CONSTANT_WITH_TAG.finditer(text):
         image = constants.get(m.group(2))
         if image:
-            yield m.start(), m.end(), image, m.group(3), (lambda t, m=m: f"{m.group(1)}{t}{m.group(4)}")
+            yield m.start(), m.end(), image, m.group(3), (lambda t, m=m: f"{m.group(1)}{t}{m.group(4)}"), m.start()
+    # parse("repo").withTag(VERSION) or IMAGE.withTag(VERSION), with VERSION = "tag" in the same file
+    tags = {m.group(1): m for m in TAG_CONSTANT.finditer(text)}
+    for m in WITH_TAG_CONSTANT.finditer(text):
+        image = m.group(1) or constants.get(m.group(2))
+        definition = tags.get(m.group(3))
+        if image and definition:
+            yield definition.start(2), definition.end(2), image, definition.group(2), (lambda t: t), m.start()
 
 
-def pulled_lines(source):
-    """Yield (index, line) for the lines of a file whose images are pulled."""
+def pulled_images(source, constants):
+    """The image references of a file whose images are pulled."""
     text = source.read_text(encoding="utf-8")
     if FILE_NOT_PULLED in text:
         return
-    previous = ""
-    for index, line in enumerate(text.splitlines(keepends=True)):
-        if NOT_PULLED not in previous + line:
-            yield index, line
-        previous = line
+    lines = text.splitlines(keepends=True)
+    line_starts = [0]
+    for line in lines:
+        line_starts.append(line_starts[-1] + len(line))
+    for found in find_images(text, constants):
+        number = bisect.bisect_right(line_starts, found[5]) - 1
+        if NOT_PULLED not in "".join(lines[max(0, number - 1) : number + 1]):
+            yield found
 
 
 def shape(tag):
@@ -271,14 +296,13 @@ def latest_pinned(sources, constants):
     """
     latest = {}
     for source in sources:
-        for _, line in pulled_lines(source):
-            for _, _, image, tag, _ in find_images(line, constants):
-                if VERSIONED_TAG.match(tag):
-                    key = (image, shape(tag))
-                    if key not in latest or version_key(VERSIONED_TAG.match(tag).group(2)) > version_key(
-                        VERSIONED_TAG.match(latest[key]).group(2)
-                    ):
-                        latest[key] = tag
+        for _, _, image, tag, _, _ in pulled_images(source, constants):
+            if VERSIONED_TAG.match(tag):
+                key = (image, shape(tag))
+                if key not in latest or version_key(VERSIONED_TAG.match(tag).group(2)) > version_key(
+                    VERSIONED_TAG.match(latest[key]).group(2)
+                ):
+                    latest[key] = tag
     return set(latest.items())
 
 
@@ -288,26 +312,27 @@ def bump(module_dir):
     constants = image_constants(sources)
     latest = latest_pinned(sources, constants)
     for source in sources:
-        lines = source.read_text(encoding="utf-8").splitlines(keepends=True)
-        changed = False
-        for index, line in pulled_lines(source):
-            # Replace from the end so earlier positions stay valid; skip overlapping matches.
-            found = sorted(find_images(line, constants), key=lambda f: f[0], reverse=True)
-            limit = len(line) + 1
-            for start, end, image, tag, rebuild in found:
-                if end > limit:
-                    continue
-                limit = start
-                if not VERSIONED_TAG.match(tag) or ((image, shape(tag)), tag) not in latest:
-                    continue
-                replacement = newest(image, tag)
-                if replacement is not None:
-                    changes.add(f"{image}:{tag} -> {image}:{replacement}")
-                    line = line[:start] + rebuild(replacement) + line[end:]
-            if line != lines[index]:
-                lines[index], changed = line, True
-        if changed:
-            source.write_text("".join(lines), encoding="utf-8")
+        text = source.read_text(encoding="utf-8")
+        edits, versions = {}, {}
+        for start, end, image, tag, rebuild, _ in pulled_images(source, constants):
+            if (start, end) in edits or not VERSIONED_TAG.match(tag) or ((image, shape(tag)), tag) not in latest:
+                continue
+            replacement = newest(image, tag)
+            if replacement is not None:
+                changes.add(f"{image}:{tag} -> {image}:{replacement}")
+                edits[(start, end)] = rebuild(replacement)
+                versions[VERSIONED_TAG.match(tag).group(2)] = VERSIONED_TAG.match(replacement).group(2)
+        # Apply from the end so earlier positions stay valid; skip overlapping matches.
+        limit = len(text) + 1
+        for (start, end), replacement in sorted(edits.items(), reverse=True):
+            if end > limit:
+                continue
+            text, limit = text[:start] + replacement + text[end:], start
+        # Tests often assert the server reports the version they started (`isEqualTo("1.7.4")`).
+        for old, new in versions.items():
+            text = text.replace(f'"{old}"', f'"{new}"')
+        if edits:
+            source.write_text(text, encoding="utf-8")
     return changes
 
 
@@ -317,14 +342,11 @@ def image_references(directory):
     ]
     constants = image_constants(sources)
     for source in sources:
-        local_stages = set()
-        for _, line in pulled_lines(source):
-            stage = re.match(r"\s*FROM\s+\S+\s+AS\s+(\S+)", line, re.I)
-            if stage:
-                local_stages.add(stage.group(1))
-            for _, _, image, tag, _ in find_images(line, constants):
-                if image not in local_stages and "$" not in image:
-                    yield source, image, tag
+        text = source.read_text(encoding="utf-8")
+        local_stages = set(re.findall(r"^\s*FROM\s+\S+\s+AS\s+(\S+)", text, re.I | re.M))
+        for _, _, image, tag, _, _ in pulled_images(source, constants):
+            if image not in local_stages and "$" not in image:
+                yield source, image, tag
 
 
 def check_pinned(directories):

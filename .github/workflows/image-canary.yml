@@ -40,6 +40,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+      - name: Test the image scanner
+        run: python3 .github/scripts/test_bump_test_images.py
       - name: Check that every pinned image tag still exists
         run: python3 .github/scripts/bump_test_images.py --check-pinned core modules examples docs/examples
 
@@ -58,6 +60,13 @@ jobs:
           set -euo pipefail
           if [ -n "${MODULES:-}" ]; then
             read -ra TASK_LIST <<< "$MODULES"
+            for TASK in "${TASK_LIST[@]}"; do
+              # Only module test tasks, e.g. :testcontainers-solr:test or testcontainers-solr:test
+              if ! [[ "$TASK" =~ ^:?testcontainers-[A-Za-z0-9-]+:test$ ]]; then
+                echo "::error::'$TASK' is not a module test task like :testcontainers-solr:test"
+                exit 1
+              fi
+            done
             TASKS=$(printf '%s\n' "${TASK_LIST[@]}" | jq --raw-input . | jq --slurp --compact-output .)
           else
             MATRIX_FILE="$RUNNER_TEMP/test-matrix.json"
@@ -94,4 +103,5 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           READ_ONLY_REMOTE_GRADLE_CACHE: true
-        run: ./gradlew --no-daemon --continue --scan -Dorg.gradle.caching=false ${{ matrix.gradle_args }}
+          GRADLE_TASK: ${{ matrix.gradle_args }}
+        run: ./gradlew --no-daemon --continue --scan -Dorg.gradle.caching=false "$GRADLE_TASK"
