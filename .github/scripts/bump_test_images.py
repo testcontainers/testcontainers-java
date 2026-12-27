@@ -253,9 +253,11 @@ def image_constants(sources):
 ambiguous = set()
 
 
-def resolve_image_constant(constants, qualifier, name, path):
+def resolve_image_constant(constants, qualifier, name, path, report):
     """The repository of `qualifier.name`, or of `name` declared in this file. Declarations in
     the same package win over those elsewhere (several modules have a `KafkaContainer`)."""
+    if qualifier == "this":
+        qualifier = None
     if qualifier is not None and qualifier[:1].islower():
         return None  # a variable or package, not a class with image constants
     declarations = constants.get(name, [])
@@ -268,18 +270,30 @@ def resolve_image_constant(constants, qualifier, name, path):
     nearby = [(declared_in, repo) for declared_in, repo in declarations if declared_in.parent == path.parent]
     repositories = {repo for _, repo in nearby or declarations}
     if len(repositories) > 1:
-        ambiguous.add(f"{path}: `{name}` names different images in different classes ({', '.join(sorted(repositories))})")
+        report(f"{path}: `{name}` names different images in different classes ({', '.join(sorted(repositories))})")
     return repositories.pop() if len(repositories) == 1 else None
 
 
-def find_images(text, constants, path):
+STATIC_IMPORT = re.compile(r"^\s*import\s+static\s+[\w.]*?\b([A-Z]\w*)\.(\w+)\s*;", re.M)
+
+
+def find_images(text, constants, path, report=lambda at, message: ambiguous.add(message)):
     """Yield (start, end, image, tag, rebuild, at) for each image reference in a file's text.
 
     rebuild(new_tag) returns the text that replaces text[start:end]. `at` is where the reference
     is, which decides whether an `image-check: not pulled` marker applies to it. For a tag held in
     a String constant (`.withTag(VERSION)`), start and end are the constant's literal.
+    report(at, message) is called for references that can't be resolved to one definition.
     """
     path = Path(path)
+    # `import static pkg.Images.MYSQL;` makes `MYSQL` mean `Images.MYSQL`.
+    imported = {m.group(2): m.group(1) for m in STATIC_IMPORT.finditer(text)}
+
+    def image_constant(qualifier, name, at):
+        if qualifier is None and name in imported:
+            qualifier = imported[name]
+        return resolve_image_constant(constants, qualifier, name, path, lambda message: report(at, message))
+
     for pattern in IMAGE_PATTERNS:
         for m in pattern.finditer(text):
             before, image, after = m.group(1), m.group(2), m.groups()[-1]
@@ -295,7 +309,7 @@ def find_images(text, constants, path):
                 rebuild = lambda t, m=m: f"{m.group(1)}{m.group(2)}{m.group(3)}{t}"  # noqa: E731
                 yield m.start(), m.end(), image, m.group(4), rebuild, m.start()
     for m in CONSTANT_WITH_TAG.finditer(text):
-        image = resolve_image_constant(constants, m.group(2), m.group(3), path)
+        image = image_constant(m.group(2), m.group(3), m.start())
         if image:
             yield m.start(), m.end(), image, m.group(4), (lambda t, m=m: f"{m.group(1)}{t}{m.group(5)}"), m.start()
     # parse("repo").withTag(VERSION) or IMAGE.withTag(VERSION), with VERSION = "tag" in the same file
@@ -304,13 +318,13 @@ def find_images(text, constants, path):
         definitions.setdefault(m.group(1), []).append(m)
     for m in WITH_TAG_CONSTANT.finditer(text):
         qualifier, name = m.group(4), m.group(5)
-        if (qualifier is not None and qualifier != path.stem) or name not in definitions:
+        if (qualifier not in (None, "this", path.stem)) or name not in definitions:
             continue
-        image = m.group(1) or resolve_image_constant(constants, m.group(2), m.group(3), path)
+        image = m.group(1) or image_constant(m.group(2), m.group(3), m.start())
         if not image:
             continue
         if len({d.group(2) for d in definitions[name]}) > 1:
-            ambiguous.add(f"{path}: `{name}` is defined more than once with different values")
+            report(m.start(), f"{path}: `{name}` is defined more than once with different values")
             continue
         definition = definitions[name][0]
         yield definition.start(2), definition.end(2), image, definition.group(2), (lambda t: t), m.start()
@@ -325,9 +339,16 @@ def pulled_images(source, constants):
     line_starts = [0]
     for line in lines:
         line_starts.append(line_starts[-1] + len(line))
-    for found in find_images(text, constants, source):
-        number = bisect.bisect_right(line_starts, found[5]) - 1
-        if NOT_PULLED not in "".join(lines[max(0, number - 1) : number + 1]):
+    def pulled(at):
+        number = bisect.bisect_right(line_starts, at) - 1
+        return NOT_PULLED not in "".join(lines[max(0, number - 1) : number + 1])
+
+    def report(at, message):
+        if pulled(at):
+            ambiguous.add(message)
+
+    for found in find_images(text, constants, source, report):
+        if pulled(found[5]):
             yield found
 
 
@@ -362,28 +383,31 @@ def bump(module_dir):
     latest = latest_pinned(sources, constants)
     for source in sources:
         text = source.read_text(encoding="utf-8")
-        edits, versions, outcomes = {}, {}, {}
+        outcomes, proposals = {}, {}
         for start, end, image, tag, rebuild, _ in pulled_images(source, constants):
             replacement = None
             if VERSIONED_TAG.match(tag) and ((image, shape(tag)), tag) in latest:
                 replacement = newest(image, tag)
-            outcomes.setdefault((start, end), set()).add(None if replacement is None else rebuild(replacement))
-            if replacement is not None and (start, end) not in edits:
-                changes.add(f"{image}:{tag} -> {image}:{replacement}")
-                edits[(start, end)] = rebuild(replacement)
-                versions[VERSIONED_TAG.match(tag).group(2)] = VERSIONED_TAG.match(replacement).group(2)
+            new_text = None if replacement is None else rebuild(replacement)
+            outcomes.setdefault((start, end), set()).add(new_text)
+            if new_text is not None:
+                proposals.setdefault((start, end), (image, tag, replacement, new_text))
+        edits, versions = {}, {}
         for span, results in outcomes.items():
             if len(results) > 1:
                 # One tag constant shared by images that need different tags: no single value fits.
                 ambiguous.add(f"{source}: `{text[span[0]:span[1]]}` is the tag of images that need different tags")
-                edits[span] = None
-        edits = {span: new for span, new in edits.items() if new is not None}
+            elif span in proposals:
+                image, tag, replacement, new_text = proposals[span]
+                changes.add(f"{image}:{tag} -> {image}:{replacement}")
+                edits[span] = new_text
+                versions[VERSIONED_TAG.match(tag).group(2)] = VERSIONED_TAG.match(replacement).group(2)
         if not edits:
             continue
         # Tests often assert the server reports the version they started (`isEqualTo("1.7.4")`).
         # Rewrite those literals too, but never inside an image reference left as it is (an older
         # pin, or one marked `image-check: not pulled`).
-        references = [(start, end) for start, end, *_ in find_images(text, constants, source)]
+        references = [(start, end) for start, end, *_ in find_images(text, constants, source, lambda at, m: None)]
         for old, new in versions.items():
             for m in re.finditer(re.escape(f'"{old}"'), text):
                 if not any(start < m.end() and m.start() < end for start, end in references + list(edits)):

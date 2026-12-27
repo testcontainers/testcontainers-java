@@ -128,6 +128,44 @@ class BumpTest(unittest.TestCase):
         self.assertIn('V = "16.1"', out)
         self.assertTrue(bti.ambiguous)
 
+    def test_static_imports_and_this(self):
+        java = self.module / "src" / "test" / "java"
+        (java / "a").mkdir()
+        (java / "z").mkdir()
+        (java / "z" / "ImportedImages.java").write_text('IMAGE = DockerImageName.parse("mysql");\n', encoding="utf-8")
+        (java / "a" / "OtherImages.java").write_text('IMAGE = DockerImageName.parse("postgres");\n', encoding="utf-8")
+        test = java / "a" / "FooTest.java"
+        test.write_text('import static z.ImportedImages.IMAGE;\nx = IMAGE.withTag("8.0.36");\n', encoding="utf-8")
+        bti.bump(self.module)
+        self.assertIn('withTag("9.4.0")', test.read_text(encoding="utf-8"))
+        self.assertNotIn("postgres", self.lookups)
+        out = self.bump('IMAGE = DockerImageName.parse("postgres");\nx = this.IMAGE.withTag("16.1");\n')
+        self.assertIn('this.IMAGE.withTag("17.2")', out)
+
+    def test_excluded_references_are_not_reported(self):
+        self.bump(
+            'void a() { String V = "8.0.36"; DockerImageName.parse("mysql").withTag(V); } // image-check: not pulled\n'
+            'void b() { String V = "9.3.0"; DockerImageName.parse("mysql").withTag(V); } // image-check: not pulled\n'
+        )
+        self.assertFalse(bti.ambiguous)
+
+    def test_shared_tag_constant_with_two_different_newest_tags(self):
+        TAGS["mysql"].append("16.1")
+        TAGS["mysql"].append("16.9")
+        try:
+            out = self.bump(
+                'static final String V = "16.1";\n'
+                'a = DockerImageName.parse("postgres").withTag(V);\nb = DockerImageName.parse("mysql").withTag(V);\n'
+                'c = new SolrContainer("solr:9.7.0");\nassertThat(version).isEqualTo("16.1");\n'
+            )
+        finally:
+            TAGS["mysql"].remove("16.1")
+            TAGS["mysql"].remove("16.9")
+        self.assertIn('V = "16.1"', out)
+        self.assertIn('isEqualTo("16.1")', out)  # the rejected edit's version isn't applied elsewhere
+        self.assertIn('"solr:10.1.0"', out)  # independent edits still happen
+        self.assertTrue(bti.ambiguous)
+
     def test_version_assertions_follow_the_tag(self):
         out = self.bump('q = new QdrantContainer("qdrant/qdrant:v1.7.4");\nassertThat(v).isEqualTo("1.7.4");\n')
         self.assertIn('isEqualTo("1.21.0")', out)
