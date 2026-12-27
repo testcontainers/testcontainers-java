@@ -1,12 +1,18 @@
 description = "Examples for docs"
 
 dependencies {
-    testImplementation "junit:junit:4.13.2"
     testImplementation project(":testcontainers")
+    testImplementation project(":testcontainers-junit-jupiter")
     testImplementation project(":testcontainers-selenium")
     testImplementation project(":testcontainers-mysql")
 
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.3'
     testRuntimeOnly 'com.mysql:mysql-connector-j:8.2.0'
     testImplementation "org.seleniumhq.selenium:selenium-api:4.35.0"
     testImplementation 'org.assertj:assertj-core:3.27.4'
+}
+
+test {
+    useJUnitPlatform()
 }

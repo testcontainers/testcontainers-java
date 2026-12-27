@@ -3,7 +3,7 @@
 You can obtain a temporary database in one of two ways:
 
  * **Using a specially modified JDBC URL**: after making a very simple modification to your system's JDBC URL string, Testcontainers will provide a disposable stand-in database that can be used without requiring modification to your application code.
- * **JUnit @Rule/@ClassRule**: this mode starts a database inside a container before your tests and tears it down afterwards.
+ * **Database container objects**: this mode starts a database inside a container before your tests and tears it down afterwards.
 
 ## Database containers launched via JDBC URL scheme
 
@@ -154,12 +154,14 @@ For more information about `tmpfs` mount, see [the official Docker documentation
 
 In case you can't use the URL support, or need to fine-tune the container, you can instantiate it yourself.
 
-Add a @Rule or @ClassRule to your test class, e.g.:
+With the [JUnit 5 extension](../../test_framework_integration/junit_5.md), declare the container as a `@Container` field, e.g.:
 
 ```java
-public class SimpleMySQLTest {
-    @Rule
-    public MySQLContainer mysql = new MySQLContainer();
+@Testcontainers
+class SimpleMySQLTest {
+
+    @Container
+    MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
 ```
 
 Now, in your test code (or a suitable setup method), you can obtain details necessary to connect to this database:
@@ -168,7 +170,8 @@ Now, in your test code (or a suitable setup method), you can obtain details nece
  * `mysql.getUsername()` provides the username your code should pass to the driver
  * `mysql.getPassword()` provides the password your code should pass to the driver
 
-Note that if you use `@Rule`, you will be given an isolated container for each test method. If you use `@ClassRule`, you will get on isolated container for all the methods in the test class.
+Note that an instance field gives you an isolated container for each test method. A `static` field gives you one container shared by all the methods in the test class.
+You can also [start and stop the container yourself](../../test_framework_integration/manual_lifecycle_control.md).
 
 Examples/Tests:
 

@@ -30,7 +30,6 @@ markdown_extensions:
 nav:
     - Home: index.md
     - Quickstart:
-          - quickstart/junit_4_quickstart.md
           - quickstart/junit_5_quickstart.md
           - quickstart/spock_quickstart.md
     - Features:

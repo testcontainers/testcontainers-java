@@ -1,46 +1,29 @@
 # JUnit 4
 
-## `@Rule`/`@ClassRule` integration
+Since Testcontainers 2.0, containers are no longer JUnit 4 rules, and Testcontainers has no JUnit 4 integration.
+For new tests, use the [JUnit 5 extension](junit_5.md).
 
-**JUnit4 `@Rule`/`@ClassRule`**: This mode starts the container before your tests and tears it down afterwards.
-
-Add a `@Rule` or `@ClassRule` annotated field to your test class, e.g.:
+Testcontainers still works with JUnit 4 if you control the container lifecycle yourself, for example by starting
+the container in a `@BeforeClass` method and stopping it in an `@AfterClass` method:
 
 ```java
 public class SimpleMySQLTest {
-    @Rule
-    public MySQLContainer mysql = new MySQLContainer();
-    
-    // [...]
-}
-```
 
+    private static final MySQLContainer mysql = new MySQLContainer("mysql:8.0.36");
 
-## Manually controlling container lifecycle
-
-As an alternative, you can manually start the container in a `@BeforeClass`/`@Before` annotated method in your tests. Tear down will be done automatically on JVM exit, but you can of course also use an `@AfterClass`/`@After` annotated method to manually call the `stop()` method on your container.
-
-*Example of starting a container in a `@Before` annotated method:*
-
-```java
-class SimpleMySQLTest {
-    private MySQLContainer mysql = new MySQLContainer();
-    
-    @Before
-    void before() {
+    @BeforeClass
+    public static void startContainer() {
         mysql.start();
     }
-    
-    @After
-    void after() {
+
+    @AfterClass
+    public static void stopContainer() {
         mysql.stop();
     }
-    
+
     // [...]
 }
 ```
 
-## Singleton containers
-
-Note that the [singleton container pattern](manual_lifecycle_control.md#singleton-containers) is also an option when
-using JUnit 4.
+Use `@Before` and `@After` instead to get a fresh container for every test method.
+The [singleton container pattern](manual_lifecycle_control.md#singleton-containers) also works with JUnit 4.
