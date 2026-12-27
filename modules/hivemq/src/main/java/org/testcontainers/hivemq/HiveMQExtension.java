@@ -22,6 +22,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 import javassist.ClassPool;
+import javassist.LoaderClassPath;
 import javassist.NotFoundException;
 
 public class HiveMQExtension {
@@ -143,8 +144,14 @@ public class HiveMQExtension {
         final @NotNull JavaArchive javaArchive
     ) throws NotFoundException {
         if (clazz != null) {
-            final Set<String> subClassNames = ClassPool
-                .getDefault()
+            // Read the class through its own classloader: the extension may not be visible to
+            // Testcontainers' classloader or to the context classloader.
+            final ClassLoader classLoader = clazz.getClassLoader();
+            final ClassPool classPool = new ClassPool(ClassPool.getDefault());
+            if (classLoader != null) {
+                classPool.appendClassPath(new LoaderClassPath(classLoader));
+            }
+            final Set<String> subClassNames = classPool
                 .get(clazz.getName())
                 .getClassFile()
                 .getConstPool()
@@ -154,7 +161,11 @@ public class HiveMQExtension {
 
                 if (!className.startsWith("[")) {
                     LOGGER.debug("Trying to package subclass '{}' into extension '{}'.", className, extensionId);
-                    javaArchive.addClass(className);
+                    if (classLoader != null) {
+                        javaArchive.addClass(className, classLoader);
+                    } else {
+                        javaArchive.addClass(className);
+                    }
                 } else {
                     LOGGER.debug("Class '{}' will be ignored.", className);
                 }
