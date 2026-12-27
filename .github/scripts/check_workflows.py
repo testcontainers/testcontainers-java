@@ -113,12 +113,18 @@ def triggers(workflow):
 
 
 def pipefail_shell(shell):
-    """`bash` runs as `bash -eo pipefail {0}`; a custom shell string must ask for pipefail itself."""
+    """`bash` runs as `bash -eo pipefail {0}`; a custom shell string must ask for errexit and pipefail itself."""
     shell = str(shell)
-    # the option itself, e.g. `-o pipefail`, `-eo pipefail`, `-o=pipefail`; not just the word somewhere
-    return shell == "bash" or (
-        shell.startswith("bash") and re.search(r"(?:^|\s)-[A-Za-z]*o(?:\s+|=)pipefail\b", shell) is not None
+    if shell == "bash":
+        return True
+    if not shell.startswith("bash"):
+        return False
+    # the options themselves, e.g. `-eo pipefail`, `-e -o=pipefail`, `-o errexit -o pipefail`; not just the words
+    pipefail = re.search(r"(?:^|\s)-[A-Za-z]*o(?:\s+|=)pipefail\b", shell)
+    errexit = re.search(r"(?:^|\s)-[A-Za-z]*e[A-Za-z]*(?:\s|$)", shell) or re.search(
+        r"(?:^|\s)-[A-Za-z]*o(?:\s+|=)errexit\b", shell
     )
+    return pipefail is not None and errexit is not None
 
 
 def check_default_shell(path, workflow, errors):

@@ -72,8 +72,13 @@ class DefaultShellTest(unittest.TestCase):
         )
         self.assertTrue(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: 'bash -e {0}'}]}}"))
         self.assertFalse(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: 'bash -eo pipefail {0}'}]}}"))
-        for shell in ("bash --noprofile -o pipefail {0}", "bash -e -o=pipefail {0}"):
+        for shell in ("bash --noprofile -eo pipefail {0}", "bash -e -o=pipefail {0}"):
             self.assertTrue(cw.pipefail_shell(shell), shell)
+        for shell in ("bash --noprofile -o errexit -o pipefail {0}", "bash -o pipefail -e {0}"):
+            self.assertTrue(cw.pipefail_shell(shell), shell)
+        # pipefail without errexit: a failing command doesn't stop the step
+        for shell in ("bash -o pipefail {0}", "bash --noprofile --norc -o pipefail {0}", "bash -xo pipefail {0}"):
+            self.assertFalse(cw.pipefail_shell(shell), shell)
         for shell in ("bash --rcfile pipefail {0}", "bash -e {0} # pipefail"):
             self.assertFalse(cw.pipefail_shell(shell), shell)
         self.assertFalse(errors("jobs: {j: {runs-on: windows-latest, steps: [{run: x}]}}"))
