@@ -133,8 +133,19 @@ def fetch_token(challenge):
 
 
 def list_tags(image):
-    if image in _tags_cache:
-        return _tags_cache[image]
+    """Tags of an image. Failures are cached too, so each image is looked up (and retried) once."""
+    if image not in _tags_cache:
+        try:
+            _tags_cache[image] = _list_tags(image)
+        except Exception as e:
+            _tags_cache[image] = e
+    result = _tags_cache[image]
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def _list_tags(image):
     registry, repository = split_registry(image)
     url = f"https://{registry}/v2/{repository}/tags/list?n=1000"
     token, tags = None, []
@@ -159,7 +170,6 @@ def list_tags(image):
         if not link:
             break
         url = urllib.parse.urljoin(f"https://{registry}", link.group(1))
-    _tags_cache[image] = tags
     return tags
 
 
