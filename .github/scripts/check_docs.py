@@ -17,6 +17,11 @@ Each check here exists because the matching mistake reached `main` before:
 * Links to `github.com/testcontainers/testcontainers-java/tree/main/...` that
   point to a path that doesn't exist, or to the old `master` branch (#6079).
 * Pages that exist but are not reachable from the `nav` in mkdocs.yml (#7806).
+* Pages that still describe the JUnit 4 rule API (`@Rule`, `@ClassRule`) or JUnit 4
+  integration after 2.0 removed it (the docs fixes of 2026-03-25 for the JUnit 5,
+  HiveMQ, Vault and Neo4j pages).
+* codeinclude snippets taken from code the build no longer compiles, which goes
+  stale silently (the JUnit 4 examples that kept feeding the docs after #10805).
 
 Run from the repository root: `python3 .github/scripts/check_docs.py`.
 """
@@ -35,6 +40,12 @@ except ImportError:  # pragma: no cover
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
+
+# Pages that may mention JUnit 4, to explain how to use Testcontainers without its old integration.
+PAGES_ABOUT_JUNIT_4 = {"test_framework_integration/junit_4.md"}
+JUNIT_4_RULE = re.compile(r"@(?:Class)?Rule\b")
+JUNIT_4 = re.compile(r"\bJUnit[ -]?4(?![\d.]*\d)|\bJUnit[ -]?4\.x\b", re.I)
+SOURCE_SUFFIXES = (".java", ".kt", ".groovy")
 
 # Projects that exist in the build but are never published.
 UNPUBLISHED_MODULES = {"jdbc-test"}
@@ -230,16 +241,60 @@ def check_nav(errors):
             errors.append(f"mkdocs.yml: nav entry {rel} does not exist")
 
 
+def check_junit4(md_file, text, errors):
+    rel = md_file.relative_to(ROOT).as_posix()
+    for number, line in enumerate(text.splitlines(), start=1):
+        if JUNIT_4_RULE.search(line):
+            errors.append(
+                f"{rel}:{number}: JUnit 4 rules (`@Rule`/`@ClassRule`) aren't supported since 2.0. "
+                f"Show the JUnit 5 extension (`@Container`) or manual lifecycle control instead"
+            )
+        elif JUNIT_4.search(line) and md_file.relative_to(DOCS).as_posix() not in PAGES_ABOUT_JUNIT_4:
+            errors.append(
+                f"{rel}:{number}: Testcontainers has no JUnit 4 integration since 2.0. Only "
+                f"{', '.join(sorted(PAGES_ABOUT_JUNIT_4))} should talk about JUnit 4"
+            )
+
+
+def built_projects():
+    """Directories of the Gradle projects that the main build and the examples build compile."""
+    projects = {ROOT, ROOT / "core", ROOT / "examples"}
+    projects.update(path for path in (ROOT / "modules").iterdir() if path.is_dir())
+    for settings, base in ((ROOT / "settings.gradle", ROOT), (ROOT / "examples" / "settings.gradle", ROOT / "examples")):
+        for name in re.findall(r"""^\s*include\s*\(?\s*['"]:?([\w:.-]+)['"]""", settings.read_text(encoding="utf-8"), re.M):
+            projects.add(base / name.replace(":", "/"))
+    return projects
+
+
+def check_snippet_sources_are_built(md_file, text, projects, errors):
+    for block in CODEINCLUDE_BLOCK.finditer(text):
+        for snippet in SNIPPET.finditer(block.group(1)):
+            target = (md_file.parent / snippet.group("filename")).resolve()
+            if target.suffix not in SOURCE_SUFFIXES or not target.is_file():
+                continue
+            project = next((p for p in target.parents if (p / "build.gradle").is_file() or (p / "build.gradle.kts").is_file()), None)
+            if project not in projects:
+                errors.append(
+                    f"{md_file.relative_to(ROOT)}: [{snippet.group('title')}]({snippet.group('filename')}) comes from "
+                    f"{(project or target).relative_to(ROOT)}, which neither settings.gradle nor examples/settings.gradle "
+                    f"includes, so the snippet is never compiled"
+                )
+
+
 def main():
     artifacts = published_artifacts()
+    projects = built_projects()
     errors = []
-    md_files = sorted(DOCS.rglob("*.md")) + [ROOT / "README.md"]
+    md_files = [p for p in sorted(DOCS.rglob("*.md")) if not {"build", "node_modules"} & set(p.relative_to(DOCS).parts)]
+    md_files.append(ROOT / "README.md")
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
         check_codeincludes(md_file, text, errors)
         check_coordinates(md_file, text, artifacts, errors)
         check_repo_links(md_file, text, errors)
         check_module_dependency_block(md_file, text, artifacts, errors)
+        check_junit4(md_file, text, errors)
+        check_snippet_sources_are_built(md_file, text, projects, errors)
     check_nav(errors)
 
     for error in errors:

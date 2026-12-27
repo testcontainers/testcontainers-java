@@ -56,5 +56,47 @@ class CodeincludeTest(unittest.TestCase):
         self.assertIn("`lines:` selectors", " ".join(self.errors("[Usage](Example.java) lines:1-3")))
 
 
+class Junit4Test(unittest.TestCase):
+    def errors(self, rel, text):
+        errors = []
+        check_docs.check_junit4(check_docs.DOCS / rel, text, errors)
+        return errors
+
+    def test_rule_api_is_rejected_everywhere(self):
+        for text in ("Start Vault as a `@ClassRule`:", "    @Rule", "Add a @Rule to your test"):
+            self.assertTrue(self.errors("modules/vault.md", text), text)
+            self.assertTrue(self.errors("test_framework_integration/junit_4.md", text), text)
+
+    def test_junit_4_only_on_its_own_page(self):
+        for text in ("for JUnit4 and JUnit5 tests", "coupled with the JUnit 4.x rule API", "JUnit 4"):
+            self.assertTrue(self.errors("modules/hivemq.md", text), text)
+            self.assertFalse(self.errors("test_framework_integration/junit_4.md", text), text)
+        for text in ("JUnit 5", "JUnit 40 years", "@Container", "@Rules engine"):
+            self.assertFalse(self.errors("modules/hivemq.md", text), text)
+
+
+class SnippetSourcesBuiltTest(unittest.TestCase):
+    def test_unbuilt_project_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saved = check_docs.ROOT
+            check_docs.ROOT = root
+            try:
+                for project in ("built", "dropped"):
+                    source = root / "docs" / "examples" / project / "src" / "test" / "java" / "ExampleTest.java"
+                    source.parent.mkdir(parents=True)
+                    source.write_text("class ExampleTest {}\n", encoding="utf-8")
+                    (root / "docs" / "examples" / project / "build.gradle").write_text("", encoding="utf-8")
+                page = root / "docs" / "page.md"
+                link = "[Example](examples/%s/src/test/java/ExampleTest.java)"
+                text = "<!--codeinclude-->\n%s\n%s\n<!--/codeinclude-->\n" % (link % "built", link % "dropped")
+                errors = []
+                check_docs.check_snippet_sources_are_built(page, text, {root / "docs" / "examples" / "built"}, errors)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("docs/examples/dropped", errors[0])
+            finally:
+                check_docs.ROOT = saved
+
+
 if __name__ == "__main__":
     unittest.main()
