@@ -323,8 +323,9 @@ def find_images(text, constants, path, report=lambda at, message: ambiguous.add(
         image = m.group(1) or image_constant(m.group(2), m.group(3), m.start())
         if not image:
             continue
-        if len({d.group(2) for d in definitions[name]}) > 1:
-            report(m.start(), f"{path}: `{name}` is defined more than once with different values")
+        if len(definitions[name]) > 1:
+            # Without scope resolution we can't tell which definition this reference uses.
+            report(m.start(), f"{path}: `{name}` is defined more than once")
             continue
         definition = definitions[name][0]
         yield definition.start(2), definition.end(2), image, definition.group(2), (lambda t: t), m.start()

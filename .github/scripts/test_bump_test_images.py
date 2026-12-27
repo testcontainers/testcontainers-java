@@ -116,6 +116,14 @@ class BumpTest(unittest.TestCase):
         self.assertIn('"9.3.0"', out)
         self.assertTrue(bti.ambiguous)
 
+    def test_repeated_tag_constants_with_equal_values_are_reported(self):
+        out = self.bump(
+            'void a() { String V = "8.0.36"; DockerImageName.parse("mysql").withTag(V); }\n'
+            'void b() { String V = "8.0.36"; DockerImageName.parse("mysql").withTag(V); }\n'
+        )
+        self.assertEqual(out.count('"8.0.36"'), 2)
+        self.assertTrue(bti.ambiguous)
+
     def test_shared_tag_constant_with_different_newest_tags(self):
         TAGS["mysql"].append("16.1")
         try:
