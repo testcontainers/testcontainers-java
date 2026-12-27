@@ -23,6 +23,8 @@
             <property name="allowSingleLineStatement" value="true"/>
         </module>
         <module name="AvoidStarImport"/>
+        <!-- A class in a file of another name compiles and runs, but breaks tooling and docs links (#5387). -->
+        <module name="OuterTypeFilename"/>
         <module name="AvoidStaticImport">
             <property name="excludes"
                       value="
