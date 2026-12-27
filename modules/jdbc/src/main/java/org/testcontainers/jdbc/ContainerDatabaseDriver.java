@@ -247,7 +247,7 @@ public class ContainerDatabaseDriver implements Driver {
             String methodName = connectionUrl.getInitFunction().get().getMethodName();
 
             try {
-                Class<?> initFunctionClazz = Class.forName(className);
+                Class<?> initFunctionClazz = loadUserClass(className);
                 Method method = initFunctionClazz.getMethod(methodName, Connection.class);
 
                 method.invoke(null, connection);
@@ -258,6 +258,23 @@ public class ContainerDatabaseDriver implements Driver {
                 throw new SQLException("Error while executing init function: " + className + "::" + methodName, e);
             }
         }
+    }
+
+    /**
+     * Loads a class named in the JDBC URL. It belongs to the user's code, so try the thread context
+     * classloader first: Testcontainers' own classloader may be a parent that can't see it.
+     */
+    private static Class<?> loadUserClass(String className) throws ClassNotFoundException {
+        ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
+        if (contextClassLoader != null) {
+            try {
+                return Class.forName(className, true, contextClassLoader);
+            } catch (ClassNotFoundException e) {
+                // fall back to Testcontainers' own classloader
+            }
+        }
+        // classloader: fallback for classes the context classloader can't see
+        return Class.forName(className);
     }
 
     @Override

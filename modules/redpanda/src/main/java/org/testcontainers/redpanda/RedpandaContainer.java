@@ -114,6 +114,7 @@ public class RedpandaContainer extends GenericContainer<RedpandaContainer> {
         super.containerIsStarting(containerInfo);
 
         Configuration cfg = new Configuration(Configuration.DEFAULT_INCOMPATIBLE_IMPROVEMENTS);
+        // classloader: the module's own templates, packaged next to this class
         cfg.setClassLoaderForTemplateLoading(getClass().getClassLoader(), "testcontainers");
         cfg.setDefaultEncoding("UTF-8");
 

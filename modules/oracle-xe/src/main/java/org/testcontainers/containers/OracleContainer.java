@@ -111,6 +111,7 @@ public class OracleContainer extends JdbcDatabaseContainer<OracleContainer> {
     @Override
     public String getDriverClassName() {
         try {
+            // classloader: detects which driver is installed; must match getJdbcDriverInstance(), which loads it the same way
             Class.forName("oracle.jdbc.OracleDriver");
             return "oracle.jdbc.OracleDriver";
         } catch (ClassNotFoundException e) {

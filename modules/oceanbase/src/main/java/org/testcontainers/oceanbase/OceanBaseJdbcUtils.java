@@ -26,6 +26,7 @@ class OceanBaseJdbcUtils {
     static String getDriverClass() {
         for (String driverClass : SUPPORTED_DRIVERS) {
             try {
+                // classloader: detects which driver is installed; must match getJdbcDriverInstance(), which loads it the same way
                 Class.forName(driverClass);
                 return driverClass;
             } catch (ClassNotFoundException e) {

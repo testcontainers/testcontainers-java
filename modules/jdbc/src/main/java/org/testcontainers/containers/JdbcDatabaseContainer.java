@@ -246,6 +246,7 @@ public abstract class JdbcDatabaseContainer<SELF extends JdbcDatabaseContainer<S
         synchronized (DRIVER_LOAD_MUTEX) {
             if (driver == null) {
                 try {
+                    // classloader: JDBC drivers are loaded where Testcontainers is loaded (the modules' driver detection relies on it)
                     driver = (Driver) Class.forName(this.getDriverClassName()).newInstance();
                 } catch (InstantiationException | IllegalAccessException | ClassNotFoundException e) {
                     throw new NoDriverFoundException("Could not get Driver", e);

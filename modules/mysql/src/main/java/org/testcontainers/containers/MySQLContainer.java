@@ -101,6 +101,7 @@ public class MySQLContainer<SELF extends MySQLContainer<SELF>> extends JdbcDatab
     @Override
     public String getDriverClassName() {
         try {
+            // classloader: detects which driver is installed; must match getJdbcDriverInstance(), which loads it the same way
             Class.forName("com.mysql.cj.jdbc.Driver");
             return "com.mysql.cj.jdbc.Driver";
         } catch (ClassNotFoundException e) {

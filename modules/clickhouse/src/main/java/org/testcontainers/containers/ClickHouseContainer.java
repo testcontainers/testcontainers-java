@@ -81,6 +81,7 @@ public class ClickHouseContainer extends JdbcDatabaseContainer<ClickHouseContain
     public String getDriverClassName() {
         try {
             if (supportsNewDriver) {
+                // classloader: detects which driver is installed; must match getJdbcDriverInstance(), which loads it the same way
                 Class.forName(DRIVER_CLASS_NAME);
                 return DRIVER_CLASS_NAME;
             } else {

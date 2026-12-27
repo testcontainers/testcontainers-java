@@ -300,7 +300,14 @@ public class HiveMQExtension {
          */
         public @NotNull Builder mainClass(final @NotNull Class<?> mainClass) {
             try {
-                final Class<?> extensionMain = Class.forName(EXTENSION_MAIN_CLASS_NAME);
+                // Resolve the SDK interface where the main class resolves it: Testcontainers' own
+                // classloader may not see the SDK, or may see another copy of it.
+                // classloader: uses the main class's classloader
+                final Class<?> extensionMain = Class.forName(
+                    EXTENSION_MAIN_CLASS_NAME,
+                    false,
+                    mainClass.getClassLoader()
+                );
                 if (!extensionMain.isAssignableFrom(mainClass)) {
                     throw new IllegalArgumentException(
                         "The provided class does not implement '" + EXTENSION_MAIN_CLASS_NAME + "'"

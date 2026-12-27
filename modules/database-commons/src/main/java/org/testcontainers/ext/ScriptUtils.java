@@ -214,6 +214,7 @@ public abstract class ScriptUtils {
         try {
             URL resource = Thread.currentThread().getContextClassLoader().getResource(initScriptPath);
             if (resource == null) {
+                // classloader: fallback after the context classloader (#5167)
                 resource = ScriptUtils.class.getClassLoader().getResource(initScriptPath);
                 if (resource == null) {
                     LOGGER.warn("Could not load classpath init script: {}", initScriptPath);
