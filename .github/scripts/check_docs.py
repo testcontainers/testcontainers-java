@@ -26,9 +26,12 @@ import sys
 from pathlib import Path
 
 try:
+    import mkdocs.config.config_options  # noqa: F401 (the plugin module needs it loaded)
+    import yaml
+    from codeinclude.plugin import RE_SNIPPET
     from codeinclude.resolver import select
 except ImportError:  # pragma: no cover
-    sys.exit("mkdocs-codeinclude-plugin is required: pip install -r requirements.txt")
+    sys.exit("mkdocs and mkdocs-codeinclude-plugin are required: pip install -r requirements.txt")
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
@@ -45,9 +48,23 @@ MODULE_PAGES_WITHOUT_OWN_ARTIFACT = {
     "modules/databases/jdbc.md",
 }
 
+# Module pages whose file name differs from the artifact they document
+# (page path relative to docs/ -> artifact names, any of which is fine).
+MODULE_PAGE_ARTIFACTS = {
+    "modules/databases/oraclefree.md": {"testcontainers-oracle-free"},
+    "modules/databases/oraclexe.md": {"testcontainers-oracle-xe"},
+    "modules/databases/postgres.md": {"testcontainers-postgresql"},
+    "modules/webdriver_containers.md": {"testcontainers-selenium"},
+    # Features that ship in the core artifact.
+    "modules/docker_compose.md": {"testcontainers"},
+    "modules/docker_mcp_gateway.md": {"testcontainers"},
+    "modules/docker_model_runner.md": {"testcontainers"},
+}
+
 CODEINCLUDE_BLOCK = re.compile(r"<!--codeinclude-->(.*?)<!--/codeinclude-->", re.S)
-SNIPPET = re.compile(r"^\s*\[(?P<title>[^\]]*)\]\((?P<path>[^)]+)\)(?P<params>.*)$", re.M)
-PARAM = re.compile(r"(\w+):(\S+)")
+# The plugin's own snippet pattern, so selectors wrapped onto the next line are seen too.
+SNIPPET = re.compile(RE_SNIPPET)
+SELECTOR_KEYS = ("lines", "block", "inside_block")
 REPO_LINK = re.compile(r"https://github\.com/testcontainers/testcontainers-java/(?:tree|blob)/([\w.-]+)/([^)\s>\"'`]*)")
 GRADLE_COORD = re.compile(r"""['"]org\.testcontainers:([A-Za-z0-9_.-]+)(?::[^'"]*)?['"]""")
 MAVEN_DEP = re.compile(
@@ -70,15 +87,29 @@ def published_artifacts():
     return artifacts
 
 
+def snippet_params(raw):
+    """Parse the selector tokens the way the plugin does (`key:value` pairs)."""
+    params = {}
+    for token in (raw or "").split():
+        key, _, value = token.partition(":")
+        params[key] = value
+    return params
+
+
 def check_codeincludes(md_file, text, errors):
     for block in CODEINCLUDE_BLOCK.finditer(text):
         for snippet in SNIPPET.finditer(block.group(1)):
-            target = (md_file.parent / snippet.group("path")).resolve()
-            where = f"{md_file.relative_to(ROOT)}: [{snippet.group('title')}]({snippet.group('path')})"
+            path = snippet.group("filename")
+            target = (md_file.parent / path).resolve()
+            where = f"{md_file.relative_to(ROOT)}: [{snippet.group('title')}]({path})"
             if not target.is_file():
                 errors.append(f"{where}: file does not exist")
                 continue
-            params = dict(PARAM.findall(snippet.group("params")))
+            params = snippet_params(snippet.group("params"))
+            empty = [k for k in SELECTOR_KEYS if k in params and not params[k]]
+            if empty:
+                errors.append(f"{where}: `{empty[0]}:` has no value, so the whole file would be rendered")
+                continue
             if "lines" in params:
                 errors.append(
                     f"{where}: `lines:` selectors break silently when the file is edited or reformatted. "
@@ -88,9 +119,11 @@ def check_codeincludes(md_file, text, errors):
             selectors = {k: v for k, v in params.items() if k in ("block", "inside_block")}
             if not selectors:
                 continue
-            source = target.read_text(encoding="utf-8")
             # Use the plugin's own resolver so this check can't drift from what gets rendered.
-            # When the selector matches nothing, the plugin falls back to the whole file.
+            # When the selector matches nothing, the plugin falls back to the whole file. Pad the
+            # source with trailing blank lines, which no block can contain, so that a block that
+            # legitimately spans the whole file is not mistaken for that fallback.
+            source = target.read_text(encoding="utf-8") + "\n\n\n"
             if select(source, **selectors) == source:
                 selector = " ".join(f"{k}:{v}" for k, v in selectors.items())
                 errors.append(
@@ -120,6 +153,13 @@ def check_coordinates(md_file, text, artifacts, errors):
                 )
 
 
+def expected_module_artifacts(rel, artifacts):
+    if rel in MODULE_PAGE_ARTIFACTS:
+        return MODULE_PAGE_ARTIFACTS[rel]
+    name = Path(rel).stem
+    return {a for a in artifacts if a == name or a.endswith("-" + name)}
+
+
 def check_module_dependency_block(md_file, text, artifacts, errors):
     if DOCS not in md_file.parents:
         return
@@ -127,16 +167,39 @@ def check_module_dependency_block(md_file, text, artifacts, errors):
     if not rel.startswith("modules/") or rel in MODULE_PAGES_WITHOUT_OWN_ARTIFACT:
         return
     declared = {m.group(1) for p in (GRADLE_COORD, MAVEN_DEP) for m in p.finditer(text)}
-    if not declared & (artifacts - {"testcontainers-bom"}):
+    expected = expected_module_artifacts(rel, artifacts)
+    if not expected:
         errors.append(
-            f"{md_file.relative_to(ROOT)}: module page has no Gradle/Maven dependency snippet "
-            f"(`org.testcontainers:testcontainers-<module>`) telling users which artifact to add"
+            f"{md_file.relative_to(ROOT)}: no published artifact is named after this page. "
+            f"Add it to MODULE_PAGE_ARTIFACTS in {Path(__file__).relative_to(ROOT)}"
+        )
+    elif not declared & expected:
+        errors.append(
+            f"{md_file.relative_to(ROOT)}: module page has no Gradle/Maven dependency snippet for "
+            f"{' or '.join(sorted('org.testcontainers:' + a for a in expected))}"
         )
 
 
 def nav_pages(mkdocs_yml):
-    # mkdocs.yml uses custom tags, so avoid a YAML dependency and pick the page paths out directly.
-    return set(re.findall(r"([\w./-]+\.md)\s*$", mkdocs_yml, re.M))
+    class Loader(yaml.SafeLoader):
+        pass
+
+    # mkdocs.yml may use custom tags such as !!python/name; they don't matter for the nav.
+    Loader.add_multi_constructor("", lambda loader, suffix, node: None)
+    pages = set()
+
+    def walk(entry):
+        if isinstance(entry, str):
+            pages.add(entry)
+        elif isinstance(entry, list):
+            for item in entry:
+                walk(item)
+        elif isinstance(entry, dict):
+            for value in entry.values():
+                walk(value)
+
+    walk(yaml.load(mkdocs_yml, Loader=Loader).get("nav", []))
+    return {p for p in pages if p.endswith(".md")}
 
 
 def check_nav(errors):
