@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * This Test class validates that all supported JDBC URL's can be parsed by ConnectionUrl class.
+ * The image tags in these URLs are never pulled (image-check: file not pulled).
  */
 class ConnectionUrlDriversTests {
 

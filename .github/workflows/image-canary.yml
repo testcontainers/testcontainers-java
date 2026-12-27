@@ -1,0 +1,115 @@
+name: Image canary
+
+# Runs every module's tests against the newest upstream image releases.
+#
+# Module tests pin image tags, so when an upstream release breaks a module, users
+# notice before we do. That was the most common kind of module bug: Solr 9.7 and
+# 10.1, CockroachDB 22.1, Elasticsearch 8.3, MySQL 8.3 and 9.3, Couchbase 7.6,
+# k3s 1.25, Confluent 7.4 KRaft, MongoDB 6, ClickHouse, MinIO, Redpanda,
+# YugabyteDB and CrateDB all broke a module after a new image release.
+#
+# .github/scripts/bump_test_images.py rewrites the image tags in the module's
+# tests to the newest tag of the same shape, e.g. 9.6.1-slim -> 9.10.0-slim. A red
+# job means "the newest upstream release breaks this module (or its tests)", not
+# "main is broken".
+on:
+  schedule:
+    # weekly, Mondays at 02:30 UTC
+    - cron: '30 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: 'Gradle test tasks to run, space separated (default: every module)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# No secrets on purpose: the canary runs whatever image upstream published last
+# (some privileged, such as k3s), so the jobs get no Develocity key or build scans.
+
+jobs:
+  pinned_images_exist:
+    # Removed tags and repositories broke the build before: vectorized/redpanda
+    # (#9621), gcloud emulator tags (#12065), HiveMQ EE (#6225).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the image scanner
+        run: python3 .github/scripts/test_bump_test_images.py
+      - name: Check that every pinned image tag still exists
+        run: python3 .github/scripts/bump_test_images.py --check-pinned core modules examples docs/examples
+
+  find_modules:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+      - id: set-matrix
+        env:
+          READ_ONLY_REMOTE_GRADLE_CACHE: true
+          MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          if [ -n "${MODULES:-}" ]; then
+            read -ra TASK_LIST <<< "$MODULES"
+            for TASK in "${TASK_LIST[@]}"; do
+              # Only module test tasks, e.g. :testcontainers-solr:test or testcontainers-solr:test
+              if ! [[ "$TASK" =~ ^:?testcontainers-[A-Za-z0-9-]+:test$ ]]; then
+                echo "::error::'$TASK' is not a module test task like :testcontainers-solr:test"
+                exit 1
+              fi
+            done
+            TASKS=$(printf '%s\n' "${TASK_LIST[@]}" | jq --raw-input . | jq --slurp --compact-output .)
+          else
+            MATRIX_FILE="$RUNNER_TEMP/test-matrix.json"
+            ./gradlew --no-daemon --parallel -q testMatrix -PtestMatrixOutput="$MATRIX_FILE"
+            # Only modules with tests of their own (not helpers such as jdbc-test).
+            WITH_TESTS=$(find modules -mindepth 3 -maxdepth 3 -path 'modules/*/src/test' -type d | cut -d/ -f2 | jq --raw-input . | jq --slurp --compact-output .)
+            TASKS=$(jq --compact-output --exit-status --argjson withTests "$WITH_TESTS" '
+              map(select(startswith(":testcontainers-") and endswith(":check")))
+              | map(select((sub("^:testcontainers-"; "") | sub(":check$"; "")) as $module | any($withTests[]; . == $module)))
+              | map(sub(":check$"; ":test"))
+              | if length > 0 then . else error("no module test tasks found") end
+            ' "$MATRIX_FILE")
+          fi
+          echo "$TASKS"
+          printf 'matrix={"gradle_args":%s}\n' "$TASKS" >> "$GITHUB_OUTPUT"
+
+  canary:
+    needs: [find_modules]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.find_modules.outputs.matrix) }}
+    name: "Newest images: ${{ matrix.gradle_args }}"
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+        with:
+          # The newest images are untrusted until they pass, so don't let them write the Gradle
+          # caches that the regular CI jobs restore.
+          gradle-cache-read-only: true
+      - name: Use the newest image tags in the module's tests
+        env:
+          GRADLE_TASK: ${{ matrix.gradle_args }}
+        run: |
+          set -euo pipefail
+          MODULE="${GRADLE_TASK#:}"
+          MODULE="${MODULE#testcontainers-}"
+          MODULE="${MODULE%%:*}"
+          python3 .github/scripts/bump_test_images.py "modules/$MODULE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run the module's tests
+        # Still test the images that were updated when some lookups failed; the job fails either way.
+        if: ${{ !cancelled() }}
+        env:
+          READ_ONLY_REMOTE_GRADLE_CACHE: true
+          GRADLE_TASK: ${{ matrix.gradle_args }}
+        run: ./gradlew --no-daemon --continue -Dorg.gradle.caching=false "$GRADLE_TASK"

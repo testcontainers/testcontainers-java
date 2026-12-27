@@ -1,11 +1,18 @@
 name: Set up Gradle Action
 description: Sets up Gradle Action
+inputs:
+  cache-read-only:
+    description: 'Restore the Gradle caches but never save them, even on the default branch'
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
     - name: Setup Gradle Build Action
       uses: gradle/actions/setup-gradle@v6
       with:
+        # setup-gradle's own default: read-only everywhere but the default branch
+        cache-read-only: ${{ inputs.cache-read-only == 'true' || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
         gradle-home-cache-includes: |
           caches
           notifications

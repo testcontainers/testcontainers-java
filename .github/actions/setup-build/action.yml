@@ -5,6 +5,10 @@ inputs:
     description: 'The Java version to set up'
     required: true
     default: '17'
+  gradle-cache-read-only:
+    description: 'Restore the Gradle caches but never save them'
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -15,3 +19,5 @@ runs:
       shell: bash
       run: docker image prune -af
     - uses: ./.github/actions/setup-gradle
+      with:
+        cache-read-only: ${{ inputs.gradle-cache-read-only }}

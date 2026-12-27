@@ -62,6 +62,7 @@ class RedpandaContainerTest extends AbstractRedpanda {
 
     @Test
     void testNotCompatibleVersion() {
+        // image-check: not pulled
         assertThatThrownBy(() -> new RedpandaContainer("docker.redpanda.com/redpandadata/redpanda:v21.11.19"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Redpanda version must be >= v22.2.1");
@@ -69,6 +70,7 @@ class RedpandaContainerTest extends AbstractRedpanda {
 
     @Test
     void redpandadataRedpandaImageVersion2221ShouldNotBeCompatible() {
+        // image-check: not pulled
         assertThatThrownBy(() -> new RedpandaContainer("redpandadata/redpanda:v21.11.19"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Redpanda version must be >= v22.2.1");
