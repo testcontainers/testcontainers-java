@@ -11,11 +11,20 @@ The tags are rewritten in the test sources, not substituted at runtime,
 because many containers configure themselves from the tag they are given
 (`SolrContainer` for 8.x vs 9.x, for example).
 
-A tag is only replaced by a newer tag of the same shape: the same text around
+Only the newest pinned version of each image is rewritten: older versions
+pinned next to it are what those tests are about. A tag is only replaced by a
+newer tag of the same shape: the same text around
 the version number and the same number of version components. `9.6.1-slim`
 becomes the newest `X.Y.Z-slim`, never a release candidate or another variant.
 Tags without a version number are left alone, and so are the images
 Testcontainers itself runs.
+
+Image references are found in string literals, `parse("repo").withTag("tag")`,
+`IMAGE_CONSTANT.withTag("tag")`, `jdbc:tc:<database>:<tag>` URLs, Dockerfile
+`FROM` lines and Compose `image:` lines. Mark a line with `image-check: not pulled`
+(on it or the line before), or a file with `image-check: file not pulled`, when
+its image names are only parsed or validated, never pulled. Those are neither
+rewritten nor checked.
 
 With --check-pinned, nothing is rewritten. Instead it checks that every pinned
 image tag in main and test sources still exists upstream. Removed tags and
@@ -34,11 +43,48 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSIONED_TAG = re.compile(r"^(\D*?)(\d+(?:\.\d+)*)(.*)$")
-# "repo:tag" or "registry/repo:tag" string literals, and parse("repo").withTag("tag").
-IMAGE_LITERAL = re.compile(r'"((?:[a-z0-9.-]+(?::\d+)?/)?[a-z0-9._/-]+):([A-Za-z0-9._-]+)"')
-PARSE_WITH_TAG = re.compile(r'parse\("((?:[a-z0-9.-]+(?::\d+)?/)?[a-z0-9._/-]+)"\)(\s*\.withTag\(")([A-Za-z0-9._-]+)"')
+# The version is a run of numbers separated by `.`, `-` or `T`, so that date-based tags such as
+# MinIO's RELEASE.2025-09-07T16-13-09Z compare by their whole timestamp.
+VERSIONED_TAG = re.compile(r"^(\D*?)(\d+(?:[.T-]\d+)*)(.*)$")
+VERSION_SEPARATOR = re.compile(r"[.T-]")
+REPO = r"(?:[a-z0-9.-]+(?::\d+)?/)?[a-z0-9._/-]+"
+TAG = r"[A-Za-z0-9._-]+"
+# Each pattern captures (image, tag) and every other part of the match, so it can be rewritten.
+IMAGE_PATTERNS = [
+    # "repo:tag" or "registry/repo:tag" string literals
+    re.compile(r'(")(%s):(%s)(")' % (REPO, TAG)),
+    # parse("repo").withTag("tag")
+    re.compile(r'(parse\(")(%s)("\)\s*\.withTag\(")(%s)(")' % (REPO, TAG)),
+    # FROM repo:tag in Dockerfiles, image: repo:tag in Compose files
+    re.compile(r'(^\s*FROM\s+(?:--platform=\S+\s+)?)(%s):(%s)(\s|$)' % (REPO, TAG), re.M),
+    re.compile(r'(^\s*image:\s*["\']?)(%s):(%s)(["\']?\s*(?:#.*)?$)' % (REPO, TAG), re.M),
+]
+# jdbc:tc:<database>:<tag>:// URLs pull the image of that database's provider.
+JDBC_URL = re.compile(r"(jdbc:tc:)([a-z0-9]+)(:)(%s?)(?=:)" % TAG)
+JDBC_IMAGES = {
+    "cockroach": "cockroachdb/cockroach",
+    "cratedb": "crate",
+    "mariadb": "mariadb",
+    "mysql": "mysql",
+    "oracle": "gvenzl/oracle-xe",
+    "pgvector": "pgvector/pgvector",
+    "postgis": "postgis/postgis",
+    "postgresql": "postgres",
+    "presto": "ghcr.io/trinodb/presto",
+    "sqlserver": "mcr.microsoft.com/mssql/server",
+    "timescaledb": "timescale/timescaledb",
+    "timeplus": "timeplus/timeplusd",
+    "trino": "trinodb/trino",
+}
+# IMAGE = DockerImageName.parse("repo"), used elsewhere as IMAGE.withTag("tag")
+IMAGE_CONSTANT = re.compile(r'(\w+)\s*=\s*DockerImageName\s*\.parse\("(%s)(?::%s)?"\)\s*;' % (REPO, TAG))
+CONSTANT_WITH_TAG = re.compile(r'((?:\w+\.)?(\w+)\.withTag\(")(%s)(")' % TAG)
 SKIPPED_REPOSITORIES = re.compile(r"^(docker\.io/)?testcontainers/")
+# On a line or the line before it: an image name that is only validated, never pulled.
+NOT_PULLED = "image-check: not pulled"
+# Anywhere in a file: none of its image names are pulled (e.g. URL parsing tests).
+FILE_NOT_PULLED = "image-check: file not pulled"
+SOURCE_SUFFIXES = (".java", ".groovy", ".kt", ".yml", ".yaml")
 
 _tags_cache = {}
 
@@ -90,7 +136,7 @@ def list_tags(image):
 
 
 def version_key(version):
-    return tuple(int(part) for part in version.split("."))
+    return tuple(int(part) for part in VERSION_SEPARATOR.split(version))
 
 
 def newest_of_same_shape(tag, tags):
@@ -98,15 +144,18 @@ def newest_of_same_shape(tag, tags):
     if not match:
         return None
     prefix, version, suffix = match.groups()
-    components = version.count(".")
+    components = len(VERSION_SEPARATOR.findall(version))
     best, best_key = None, version_key(version)
     for candidate in tags:
         m = VERSIONED_TAG.match(candidate)
-        if not m or m.group(1) != prefix or m.group(3) != suffix or m.group(2).count(".") != components:
+        if not m or m.group(1) != prefix or m.group(3) != suffix or len(VERSION_SEPARATOR.findall(m.group(2))) != components:
             continue
         if version_key(m.group(2)) > best_key:
             best, best_key = candidate, version_key(m.group(2))
     return best
+
+
+unverified = set()
 
 
 def newest(image, tag):
@@ -114,53 +163,125 @@ def newest(image, tag):
         return None
     try:
         return newest_of_same_shape(tag, list_tags(image))
-    except Exception as e:  # The canary should still run the other images.
-        print(f"warning: could not list tags of {image}: {e}", file=sys.stderr)
+    except Exception as e:  # The canary should still run the other images, but say what it couldn't check.
+        unverified.add(f"{image}: {e}")
         return None
+
+
+def is_source(path):
+    return path.is_file() and (path.suffix in SOURCE_SUFFIXES or path.name.startswith("Dockerfile"))
+
+
+def image_constants(sources):
+    """Map constant names to repositories, e.g. LOCALSTACK_IMAGE -> localstack/localstack."""
+    constants = {}
+    for source in sources:
+        for match in IMAGE_CONSTANT.finditer(source.read_text(encoding="utf-8")):
+            constants[match.group(1)] = match.group(2)
+    return constants
+
+
+def find_images(line, constants):
+    """Yield (start, end, image, tag, rebuild) for each image reference on a line.
+
+    rebuild(new_tag) returns the text that replaces line[start:end].
+    """
+    for pattern in IMAGE_PATTERNS:
+        for m in pattern.finditer(line):
+            before, image, after = m.group(1), m.group(2), m.groups()[-1]
+            middle = m.group(3) if len(m.groups()) == 5 else ":"
+            tag = m.group(4) if len(m.groups()) == 5 else m.group(3)
+            yield m.start(), m.end(), image, tag, (lambda t, b=before, i=image, mid=middle, a=after: f"{b}{i}{mid}{t}{a}")
+    for m in JDBC_URL.finditer(line):
+        image = JDBC_IMAGES.get(m.group(2))
+        if image:
+            yield m.start(), m.end(), image, m.group(4), (lambda t, m=m: f"{m.group(1)}{m.group(2)}{m.group(3)}{t}")
+    for m in CONSTANT_WITH_TAG.finditer(line):
+        image = constants.get(m.group(2))
+        if image:
+            yield m.start(), m.end(), image, m.group(3), (lambda t, m=m: f"{m.group(1)}{t}{m.group(4)}")
+
+
+def pulled_lines(source):
+    """Yield (index, line) for the lines of a file whose images are pulled."""
+    text = source.read_text(encoding="utf-8")
+    if FILE_NOT_PULLED in text:
+        return
+    previous = ""
+    for index, line in enumerate(text.splitlines(keepends=True)):
+        if NOT_PULLED not in previous + line:
+            yield index, line
+        previous = line
+
+
+def shape(tag):
+    prefix, version, suffix = VERSIONED_TAG.match(tag).groups()
+    return prefix, len(VERSION_SEPARATOR.findall(version)), suffix
+
+
+def latest_pinned(sources, constants):
+    """The newest pinned tag of each image and tag shape across the module's tests.
+
+    Only those are rewritten. When a module also pins older versions of the same image, the
+    tests are about those versions (Elasticsearch 7 and 8, Localstack's legacy mode, Redpanda's
+    unsupported versions), and rewriting them would only make the canary fail for no reason.
+    """
+    latest = {}
+    for source in sources:
+        for _, line in pulled_lines(source):
+            for _, _, image, tag, _ in find_images(line, constants):
+                if VERSIONED_TAG.match(tag):
+                    key = (image, shape(tag))
+                    if key not in latest or version_key(VERSIONED_TAG.match(tag).group(2)) > version_key(
+                        VERSIONED_TAG.match(latest[key]).group(2)
+                    ):
+                        latest[key] = tag
+    return set(latest.items())
 
 
 def bump(module_dir):
     changes = set()
-    for source in sorted(Path(module_dir).glob("src/test/**/*")):
-        if source.suffix not in (".java", ".groovy", ".kt", ".yml", ".yaml") and source.name != "Dockerfile":
-            continue
-        text = source.read_text(encoding="utf-8")
-
-        def literal(match):
-            image, tag = match.groups()
-            replacement = newest(image, tag)
-            if replacement is None:
-                return match.group(0)
-            changes.add(f"{image}:{tag} -> {image}:{replacement}")
-            return f'"{image}:{replacement}"'
-
-        def with_tag(match):
-            image, between, tag = match.groups()
-            replacement = newest(image, tag)
-            if replacement is None:
-                return match.group(0)
-            changes.add(f"{image}:{tag} -> {image}:{replacement}")
-            return f'parse("{image}"){between}{replacement}"'
-
-        updated = PARSE_WITH_TAG.sub(with_tag, IMAGE_LITERAL.sub(literal, text))
-        if updated != text:
-            source.write_text(updated, encoding="utf-8")
+    sources = [p for p in sorted(Path(module_dir).glob("src/test/**/*")) if is_source(p)]
+    constants = image_constants(sources)
+    latest = latest_pinned(sources, constants)
+    for source in sources:
+        lines = source.read_text(encoding="utf-8").splitlines(keepends=True)
+        changed = False
+        for index, line in pulled_lines(source):
+            # Replace from the end so earlier positions stay valid; skip overlapping matches.
+            found = sorted(find_images(line, constants), key=lambda f: f[0], reverse=True)
+            limit = len(line) + 1
+            for start, end, image, tag, rebuild in found:
+                if end > limit:
+                    continue
+                limit = start
+                if not VERSIONED_TAG.match(tag) or ((image, shape(tag)), tag) not in latest:
+                    continue
+                replacement = newest(image, tag)
+                if replacement is not None:
+                    changes.add(f"{image}:{tag} -> {image}:{replacement}")
+                    line = line[:start] + rebuild(replacement) + line[end:]
+            if line != lines[index]:
+                lines[index], changed = line, True
+        if changed:
+            source.write_text("".join(lines), encoding="utf-8")
     return changes
 
 
 def image_references(directory):
-    for source in sorted(Path(directory).glob("**/src/*/**/*")):
-        if source.suffix not in (".java", ".groovy", ".kt") or "/build/" in source.as_posix():
-            continue
-        previous = ""
-        for line in source.read_text(encoding="utf-8").splitlines():
-            context, previous = previous + "\n" + line, line
-            if "image-check: not pulled" in context:
-                continue  # On this or the previous line: an image name that is only validated, never pulled.
-            for match in IMAGE_LITERAL.finditer(line):
-                yield source, match.group(1), match.group(2)
-            for match in PARSE_WITH_TAG.finditer(line):
-                yield source, match.group(1), match.group(3)
+    sources = [
+        p for p in sorted(Path(directory).glob("**/src/*/**/*")) if is_source(p) and "/build/" not in p.as_posix()
+    ]
+    constants = image_constants(sources)
+    for source in sources:
+        local_stages = set()
+        for _, line in pulled_lines(source):
+            stage = re.match(r"\s*FROM\s+\S+\s+AS\s+(\S+)", line, re.I)
+            if stage:
+                local_stages.add(stage.group(1))
+            for _, _, image, tag, _ in find_images(line, constants):
+                if image not in local_stages and "$" not in image:
+                    yield source, image, tag
 
 
 def check_pinned(directories):
@@ -176,14 +297,27 @@ def check_pinned(directories):
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     missing.append(f"{source}: {image} no longer exists")
-                continue  # Not an image reference, or a registry we can't list anonymously.
-            except Exception:
+                else:
+                    # Often not an image at all, or a registry that can't be listed anonymously.
+                    unverified.add(f"{image}: HTTP {e.code}")
+                continue
+            except Exception as e:
+                unverified.add(f"{image}: {e}")
                 continue
             if tag not in tags:
                 missing.append(f"{source}: {image}:{tag} no longer exists")
     for problem in sorted(set(missing)):
         print(f"::error::{problem}")
+    report_unverified()
     return 1 if missing else 0
+
+
+def report_unverified():
+    # Not a failure: many are strings that only look like images. But don't let them pass unseen.
+    for problem in sorted(unverified):
+        print(f"::warning::could not check {problem}")
+    if unverified:
+        print(f"{len(unverified)} image(s) could not be checked, see the warnings above")
 
 
 def main():
@@ -194,6 +328,7 @@ def main():
         print(f"{module_dir}: " + ("no newer images" if not changes else ""))
         for change in sorted(changes):
             print(f"  {change}")
+    report_unverified()
     return 0
 
 
