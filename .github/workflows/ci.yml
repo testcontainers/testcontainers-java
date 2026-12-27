@@ -45,6 +45,11 @@ env:
   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
 
+defaults:
+  run:
+    # Explicit bash runs steps with `-eo pipefail`; the implicit default has no pipefail.
+    shell: bash
+
 jobs:
   core:
     runs-on: ubuntu-22.04

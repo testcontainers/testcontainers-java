@@ -11,6 +11,11 @@ env:
 permissions:
   contents: read
 
+defaults:
+  run:
+    # Explicit bash runs steps with `-eo pipefail`; the implicit default has no pipefail.
+    shell: bash
+
 jobs:
   release:
     runs-on: ubuntu-22.04

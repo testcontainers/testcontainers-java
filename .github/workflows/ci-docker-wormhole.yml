@@ -40,6 +40,11 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    # Explicit bash runs steps with `-eo pipefail`; the implicit default has no pipefail.
+    shell: bash
+
 jobs:
   in-docker_test:
     runs-on: ubuntu-22.04

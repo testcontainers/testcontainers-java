@@ -15,6 +15,11 @@ on:
 env:
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
 
+defaults:
+  run:
+    # Explicit bash runs steps with `-eo pipefail`; the implicit default has no pipefail.
+    shell: bash
+
 jobs:
   test_docker:
     strategy:

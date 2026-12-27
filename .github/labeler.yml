@@ -63,10 +63,6 @@
   - changed-files:
     - any-glob-to-any-file:
       - modules/db2/**/*
-"modules/dynalite":
-  - changed-files:
-    - any-glob-to-any-file:
-      - modules/dynalite/**/*
 "modules/elasticsearch":
   - changed-files:
     - any-glob-to-any-file:

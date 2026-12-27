@@ -1,0 +1,37 @@
+name: Lint workflows
+
+# Runs on every change because some checks depend on the rest of the
+# repository: the labeler globs must match existing files, and path filters
+# must not skip build inputs.
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.sha }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: actionlint
+        # Catches invalid expressions (e.g. double-quoted strings), undefined matrix
+        # properties, unknown runner labels and, via shellcheck, script bugs.
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check workflows for problems actionlint doesn't report
+        run: |
+          pip install pyyaml==6.0.5
+          python .github/scripts/check_workflows.py --online
