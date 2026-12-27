@@ -34,4 +34,5 @@ jobs:
       - name: Check workflows for problems actionlint doesn't report
         run: |
           pip install pyyaml==6.0.5
+          python .github/scripts/test_check_workflows.py
           python .github/scripts/check_workflows.py --online

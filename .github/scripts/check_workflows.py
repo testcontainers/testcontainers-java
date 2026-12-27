@@ -37,7 +37,7 @@ ACTIONS = ROOT / ".github" / "actions"
 KNOWN_BRANCHES = {"main"}
 
 # Files that, when changed, must always trigger the build.
-BUILD_INPUT = re.compile(r"(^|/)src/|\.gradle$|(^|/)gradle\.properties$|^gradle/|^buildSrc/|(^|/)gradlew(\.bat)?$")
+BUILD_INPUT = re.compile(r"(^|/)src/|\.gradle(\.kts)?$|(^|/)gradle\.properties$|^gradle/|^buildSrc/|(^|/)gradlew(\.bat)?$")
 
 
 def tracked_files():
@@ -126,7 +126,8 @@ def matches(patterns, file):
 
 def check_continue_on_error(path, text, errors):
     for number, line in enumerate(text.splitlines(), start=1):
-        if re.match(r"\s*continue-on-error\s*:", line) and not re.search(r"allow-continue-on-error:\s*\S", line):
+        # The key may follow a `- ` list marker when it's the first key of a step.
+        if re.match(r"\s*(?:-\s+)?continue-on-error\s*:", line) and not re.search(r"allow-continue-on-error:\s*\S", line):
             errors.append(
                 f"{path}:{number}: `continue-on-error` makes a failing job report success. "
                 f"If that is really wanted, say why with `# allow-continue-on-error: <reason>`"
@@ -143,9 +144,35 @@ def check_branch_filters(path, workflow, errors):
                     errors.append(f"{path}: `{event}.{key}` names branch `{branch}`, which doesn't exist")
 
 
-def check_path_filters(path, workflow, text, files, errors):
+GRADLE_RUN = re.compile(r"(^|[\s/;&|(])gradlew?\b")
+
+
+def local_action_runs(uses):
+    """The `run` scripts of a local composite action (`uses: ./.github/actions/...`)."""
+    if not str(uses).startswith("./"):
+        return []
+    for name in ("action.yml", "action.yaml"):
+        action_file = ROOT / str(uses)[2:] / name
+        if action_file.is_file():
+            steps = ((load_yaml(action_file) or {}).get("runs") or {}).get("steps") or []
+            return [str(step.get("run", "")) for step in steps]
+    return []
+
+
+def step_runs_gradle(step):
+    scripts = [str(step.get("run", ""))] + local_action_runs(step.get("uses", ""))
+    return any(GRADLE_RUN.search(script) for script in scripts)
+
+
+def runs_gradle(workflow):
+    return any(
+        step_runs_gradle(step) for job in (workflow.get("jobs") or {}).values() for step in job.get("steps") or []
+    )
+
+
+def check_path_filters(path, workflow, files, errors):
     build_inputs = [f for f in files if BUILD_INPUT.search(f)]
-    runs_build = "gradlew" in text
+    runs_build = runs_gradle(workflow)
     for event, config in triggers(workflow).items():
         if not isinstance(config, dict):
             continue
@@ -171,19 +198,37 @@ def check_setup_docker_host(path, workflow, errors):
             if str((step.get("with") or {}).get("set-host", "")).lower() == "true":
                 continue
             sock = r"\$\{\{\s*steps\.%s\.outputs\.sock\s*\}\}" % re.escape(str(step.get("id")))
-            # The socket must reach the test steps as DOCKER_HOST: through the job's env, a later
-            # step's env, or an export to $GITHUB_ENV. Any other mention (e.g. an echo) doesn't count.
-            envs = [job.get("env") or {}] + [s.get("env") or {} for s in steps[index + 1 :]]
-            exported = any(
-                re.search(r"DOCKER_HOST=[\"']?" + sock + r".*GITHUB_ENV", str(s.get("run", "")))
-                for s in steps[index + 1 :]
+            later = steps[index + 1 :]
+            # The socket must reach the Gradle steps as DOCKER_HOST: through the job's env, a Gradle
+            # step's env or command line, or an export to $GITHUB_ENV. Any other mention (e.g. an echo
+            # or a diagnostic step's env) doesn't count.
+            gradle_steps = [s for s in later if step_runs_gradle(s)]
+            envs = [job.get("env") or {}] + [s.get("env") or {} for s in gradle_steps]
+            in_env = any(re.search(sock, str(env.get("DOCKER_HOST", ""))) for env in envs)
+            on_command_line = any(
+                re.search(r"DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b", str(s.get("run", "")))
+                for s in gradle_steps
             )
-            if not exported and not any(re.search(sock, str(env.get("DOCKER_HOST", ""))) for env in envs):
+            exported = any(exports_docker_host(str(s.get("run", "")), sock) for s in later)
+            if not (in_env or on_command_line or exported):
                 errors.append(
                     f"{path}: job `{job_name}` installs Docker with docker/setup-docker-action but neither sets "
                     f"`set-host: true` nor passes `steps.<id>.outputs.sock` as DOCKER_HOST, so tests silently "
                     f"use the runner's default daemon"
                 )
+
+
+def exports_docker_host(script, sock):
+    """Whether a shell script writes DOCKER_HOST=<socket> to $GITHUB_ENV (echo or printf)."""
+    for line in script.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", line)  # drop shell comments
+        if not re.search(r">>\s*[\"']?\$\{?GITHUB_ENV\b", line):
+            continue
+        if re.search(r"DOCKER_HOST=[\"']?" + sock, line):
+            return True
+        if re.search(r"DOCKER_HOST=%s", line) and re.search(sock, line):
+            return True
+    return False
 
 
 def labeler_major_version():
@@ -195,6 +240,8 @@ def labeler_major_version():
 
 
 BRANCH_RULES = ("base-branch", "head-branch")
+# https://github.com/actions/labeler#match-object
+FILE_MATCHERS = ("any-glob-to-any-file", "any-glob-to-all-files", "all-globs-to-any-file", "all-globs-to-all-files")
 GROUPS = ("any", "all")
 
 
@@ -216,8 +263,12 @@ def labeler_globs(label, rules, v5_format, errors):
                 if key in GROUPS:
                     walk(value)
                 elif key == "changed-files":
-                    for matcher in value:
-                        for patterns in matcher.values():
+                    for matcher in value if isinstance(value, list) else [value]:
+                        for matcher_key, patterns in matcher.items():
+                            if matcher_key not in FILE_MATCHERS:
+                                errors.append(
+                                    f".github/labeler.yml: label `{label}` uses unknown matcher `{matcher_key}`"
+                                )
                             globs.extend([patterns] if isinstance(patterns, str) else patterns)
                 elif key not in BRANCH_RULES:
                     bad()
@@ -227,6 +278,8 @@ def labeler_globs(label, rules, v5_format, errors):
         else:
             bad()
 
+    if v5_format and not isinstance(rules, list):
+        bad()  # v5+ requires a list of match objects per label
     walk(rules)
     return globs
 
@@ -247,6 +300,10 @@ def check_labeler(files, errors):
         # Read the module directories from the globs, as label names don't always equal them
         # (e.g. `modules/postgres` labels modules/postgresql).
         module_dirs = {m.group(1) for g in globs for m in [re.match(r"!?modules/([\w-]+)/", g)] if m}
+        # A label named after an existing module keeps covering it even if its globs move elsewhere.
+        named = re.fullmatch(r"modules/([\w-]+)", str(label))
+        if named and (ROOT / "modules" / named.group(1)).is_dir():
+            module_dirs.add(named.group(1))
         for module_dir in sorted(module_dirs):
             sources = [f for f in files if f.startswith(f"modules/{module_dir}/src/main/")]
             missed = next((f for f in sources if not matches(globs, f)), None)
@@ -290,7 +347,7 @@ def main():
         check_default_shell(path, workflow, errors)
         check_continue_on_error(path, text, errors)
         check_branch_filters(path, workflow, errors)
-        check_path_filters(path, workflow, text, files, errors)
+        check_path_filters(path, workflow, files, errors)
         check_setup_docker_host(path, workflow, errors)
         if online:
             check_pinned_versions(path, text, errors)
