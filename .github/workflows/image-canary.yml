@@ -71,8 +71,12 @@ jobs:
           else
             MATRIX_FILE="$RUNNER_TEMP/test-matrix.json"
             ./gradlew --no-daemon --parallel -q testMatrix -PtestMatrixOutput="$MATRIX_FILE"
-            TASKS=$(jq --compact-output --exit-status '
-              map(select(startswith(":testcontainers-") and endswith(":check")) | sub(":check$"; ":test"))
+            # Only modules with tests of their own (not helpers such as jdbc-test).
+            WITH_TESTS=$(find modules -mindepth 3 -maxdepth 3 -path 'modules/*/src/test' -type d | cut -d/ -f2 | jq --raw-input . | jq --slurp --compact-output .)
+            TASKS=$(jq --compact-output --exit-status --argjson withTests "$WITH_TESTS" '
+              map(select(startswith(":testcontainers-") and endswith(":check")))
+              | map(select((sub("^:testcontainers-"; "") | sub(":check$"; "")) as $module | any($withTests[]; . == $module)))
+              | map(sub(":check$"; ":test"))
               | if length > 0 then . else error("no module test tasks found") end
             ' "$MATRIX_FILE")
           fi
@@ -89,6 +93,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
+        with:
+          # The newest images are untrusted until they pass, so don't let them write the Gradle
+          # caches that the regular CI jobs restore.
+          gradle-cache-read-only: true
       - name: Use the newest image tags in the module's tests
         env:
           GRADLE_TASK: ${{ matrix.gradle_args }}

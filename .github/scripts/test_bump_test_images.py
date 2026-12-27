@@ -16,6 +16,7 @@ TAGS = {
     "localstack/localstack": ["0.11.3", "4.9.2", "4.10.0"],
     "elastic/elasticsearch": ["7.17.29", "8.19.20", "9.5.2", "9.6.0"],
     "redpandadata/redpanda": ["v21.11.19", "v22.2.1", "v24.1.0"],
+    "yugabytedb/yugabyte": ["2.14.4.0-b26", "2.25.0.0-b489"],
 }
 
 
@@ -30,6 +31,7 @@ class BumpTest(unittest.TestCase):
         self._list_tags = bti.list_tags
         bti.list_tags = fake_list_tags
         bti.unverified.clear()
+        bti.ambiguous.clear()
         self.dir = tempfile.TemporaryDirectory()
         self.module = Path(self.dir.name)
         (self.module / "src" / "test" / "java").mkdir(parents=True)
@@ -82,6 +84,50 @@ class BumpTest(unittest.TestCase):
         self.assertIn('"localstack/localstack:4.10.0"', out)
         self.assertIn('withTag("0.11.3")', out)
 
+    def test_r2dbc_urls(self):
+        out = self.bump('u = "r2dbc:tc:postgresql:///db?TC_IMAGE_TAG=16.1";\n')
+        self.assertIn("TC_IMAGE_TAG=17.2", out)
+
+    def test_image_constants_are_scoped_to_their_class(self):
+        main = self.module / "src" / "test" / "java" / "Images.java"
+        main.write_text('MYSQL = DockerImageName.parse("mysql");\n', encoding="utf-8")
+        (self.module / "src" / "test" / "java" / "Yugabyte.java").write_text(
+            'DEFAULT_IMAGE_NAME = DockerImageName.parse("yugabytedb/yugabyte");\n', encoding="utf-8"
+        )
+        out = self.bump(
+            'DEFAULT_IMAGE_NAME = DockerImageName.parse("mysql");\n'
+            'a = DEFAULT_IMAGE_NAME.withTag("8.0.36");\nb = Images.MYSQL.withTag("8.0.36");\n'
+        )
+        self.assertEqual(out.count('withTag("9.4.0")'), 2)
+        self.assertNotIn("yugabytedb/yugabyte", self.lookups)
+        self.assertFalse(bti.ambiguous)
+        # Unqualified, not declared here, and declared with different images elsewhere: reported, not guessed.
+        main.write_text('DEFAULT_IMAGE_NAME = DockerImageName.parse("mysql");\n', encoding="utf-8")
+        out = self.bump('x = DEFAULT_IMAGE_NAME.withTag("8.0.36");\n')
+        self.assertIn('withTag("8.0.36")', out)
+        self.assertTrue(bti.ambiguous)
+
+    def test_ambiguous_tag_constants_are_reported(self):
+        out = self.bump(
+            'void a() { String V = "8.0.36"; DockerImageName.parse("mysql").withTag(V); }\n'
+            'void b() { String V = "9.3.0"; DockerImageName.parse("mysql").withTag(V); }\n'
+        )
+        self.assertIn('"8.0.36"', out)
+        self.assertIn('"9.3.0"', out)
+        self.assertTrue(bti.ambiguous)
+
+    def test_shared_tag_constant_with_different_newest_tags(self):
+        TAGS["mysql"].append("16.1")
+        try:
+            out = self.bump(
+                'static final String V = "16.1";\n'
+                'a = DockerImageName.parse("postgres").withTag(V);\nb = DockerImageName.parse("mysql").withTag(V);\n'
+            )
+        finally:
+            TAGS["mysql"].remove("16.1")
+        self.assertIn('V = "16.1"', out)
+        self.assertTrue(bti.ambiguous)
+
     def test_version_assertions_follow_the_tag(self):
         out = self.bump('q = new QdrantContainer("qdrant/qdrant:v1.7.4");\nassertThat(v).isEqualTo("1.7.4");\n')
         self.assertIn('isEqualTo("1.21.0")', out)
@@ -93,6 +139,12 @@ class BumpTest(unittest.TestCase):
         self.assertIn("v21.11.19", out)
         self.assertIn("solr:9.7.0", out)
         self.assertEqual(self.lookups, [])
+        out = self.bump(
+            'a = DockerImageName.parse("postgres").withTag("16.1");\n'
+            'b = DockerImageName.parse("postgres").withTag("16.1"); // image-check: not pulled\n'
+        )
+        self.assertIn('a = DockerImageName.parse("postgres").withTag("17.2")', out)
+        self.assertIn('b = DockerImageName.parse("postgres").withTag("16.1")', out)
         out = self.bump('// image-check: file not pulled\nx = "solr:9.7.0";\n')
         self.assertIn("solr:9.7.0", out)
 
