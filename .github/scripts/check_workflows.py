@@ -114,7 +114,11 @@ def triggers(workflow):
 
 def pipefail_shell(shell):
     """`bash` runs as `bash -eo pipefail {0}`; a custom shell string must ask for pipefail itself."""
-    return shell == "bash" or (str(shell).startswith("bash") and "pipefail" in str(shell))
+    shell = str(shell)
+    # the option itself, e.g. `-o pipefail`, `-eo pipefail`, `-o=pipefail`; not just the word somewhere
+    return shell == "bash" or (
+        shell.startswith("bash") and re.search(r"(?:^|\s)-[A-Za-z]*o(?:\s+|=)pipefail\b", shell) is not None
+    )
 
 
 def check_default_shell(path, workflow, errors):
@@ -225,13 +229,11 @@ def check_path_filters(path, workflow, files, errors):
     for event, config in triggers(workflow).items():
         if not isinstance(config, dict):
             continue
-        for pattern in config.get("paths-ignore") or []:
-            regex = gh_glob_to_regex(pattern, actions=True)
-            skipped = [f for f in build_inputs if regex.match(f)]
-            if skipped:
-                errors.append(
-                    f"{path}: `{event}.paths-ignore: {pattern}` skips CI for build inputs, e.g. {skipped[0]}"
-                )
+        ignored = config.get("paths-ignore") or []
+        # ordered, like GitHub: a later `!pattern` re-includes a file
+        skipped = [f for f in build_inputs if matches(ignored, f, actions=True)]
+        if skipped:
+            errors.append(f"{path}: `{event}.paths-ignore` skips CI for build inputs, e.g. {skipped[0]}")
         if runs_build and "paths" in config:
             skipped = [f for f in build_inputs if not matches(config["paths"], f, actions=True)]
             if skipped:

@@ -72,6 +72,10 @@ class DefaultShellTest(unittest.TestCase):
         )
         self.assertTrue(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: 'bash -e {0}'}]}}"))
         self.assertFalse(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: 'bash -eo pipefail {0}'}]}}"))
+        for shell in ("bash --noprofile -o pipefail {0}", "bash -e -o=pipefail {0}"):
+            self.assertTrue(cw.pipefail_shell(shell), shell)
+        for shell in ("bash --rcfile pipefail {0}", "bash -e {0} # pipefail"):
+            self.assertFalse(cw.pipefail_shell(shell), shell)
         self.assertFalse(errors("jobs: {j: {runs-on: windows-latest, steps: [{run: x}]}}"))
 
 
@@ -85,6 +89,9 @@ class FiltersTest(unittest.TestCase):
             wf = workflow("on: {pull_request: {paths-ignore: ['%s']}}\njobs: {}" % pattern)
             self.assertTrue(errors_of(cw.check_path_filters, "w", wf, FILES), pattern)
         wf = workflow("on: {pull_request: {paths-ignore: ['**/*.md']}}\njobs: {}")
+        self.assertFalse(errors_of(cw.check_path_filters, "w", wf, FILES))
+        # A later negated pattern re-includes the build inputs.
+        wf = workflow("on: {pull_request: {paths-ignore: ['core/**', '!core/src/**']}}\njobs: {}")
         self.assertFalse(errors_of(cw.check_path_filters, "w", wf, FILES))
         # Wrapper files of the nested builds and Actions' `+` quantifier.
         for pattern in ["examples/gradle/**", "**/*.gradle+"]:
