@@ -64,7 +64,6 @@ MODULE_PAGE_ARTIFACTS = {
 CODEINCLUDE_BLOCK = re.compile(r"<!--codeinclude-->(.*?)<!--/codeinclude-->", re.S)
 # The plugin's own snippet pattern, so selectors wrapped onto the next line are seen too.
 SNIPPET = re.compile(RE_SNIPPET)
-SNIPPET_LINK = re.compile(r"\[[^\]]*\]\((?P<filename>[^)]+)\)[^\n]*")
 SELECTOR_KEYS = ("lines", "block", "inside_block")
 REPO_LINK = re.compile(r"https://github\.com/testcontainers/testcontainers-java/(?:tree|blob)/([\w.-]+)/([^)\s>\"'`]*)")
 GRADLE_COORD = re.compile(r"""['"]org\.testcontainers:([A-Za-z0-9_.-]+)(?::[^'"]*)?['"]""")
@@ -100,16 +99,20 @@ def snippet_params(raw):
 def check_codeincludes(md_file, text, errors):
     for block in CODEINCLUDE_BLOCK.finditer(text):
         body = block.group(1)
-        # The plugin silently drops entries its pattern can't parse (for example
-        # `lines:1-3,5-6`, whose comma it doesn't accept), so flag every link it skips.
-        parsed = [m.span("filename") for m in SNIPPET.finditer(body)]
-        for link in SNIPPET_LINK.finditer(body):
-            if not any(start <= link.start("filename") < end for start, end in parsed):
-                line = text.count("\n", 0, block.start(1) + link.start()) + 1
-                errors.append(
-                    f"{md_file.relative_to(ROOT)}:{line}: codeinclude entry `{link.group(0).strip()}` can't be "
-                    f"parsed by the codeinclude plugin and would be dropped from the page"
-                )
+        # The plugin silently drops whatever its pattern can't parse: a link whose selector it
+        # doesn't accept (for example `lines:1-3,5-6`, whose comma isn't allowed) or a selector
+        # wrapped onto the next line that it can't attach to the link. So anything in the block
+        # outside the entries the plugin parses is an error.
+        leftover = body
+        for match in SNIPPET.finditer(body):
+            start, end = match.span()
+            leftover = leftover[:start] + " " * (end - start) + leftover[end:]
+        for stray in re.finditer(r"\S[^\n]*", leftover):
+            line = text.count("\n", 0, block.start(1) + stray.start()) + 1
+            errors.append(
+                f"{md_file.relative_to(ROOT)}:{line}: `{stray.group(0).strip()}` in a codeinclude block can't be "
+                f"parsed by the codeinclude plugin and would be dropped from the page"
+            )
         for snippet in SNIPPET.finditer(body):
             path = snippet.group("filename")
             target = (md_file.parent / path).resolve()

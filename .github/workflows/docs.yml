@@ -34,5 +34,7 @@ jobs:
       - name: Build the site in strict mode
         # Fails on missing codeinclude files and on links to pages that don't exist.
         run: mkdocs build --strict
+      - name: Test the docs checker
+        run: python .github/scripts/test_check_docs.py
       - name: Check docs for problems MkDocs doesn't report
         run: python .github/scripts/check_docs.py
