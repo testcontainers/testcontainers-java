@@ -1,0 +1,38 @@
+name: Docs
+
+# Builds the documentation site on every change, not only on docs changes:
+# pages pull code from test sources via codeinclude, so renaming or editing a
+# test can break a page without touching docs/ (e.g. the compose and Neo4j
+# docs fixes after test renames).
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.sha }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  docs:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: runtime.txt
+          cache: pip
+      - name: Install MkDocs
+        run: pip install -r requirements.txt
+      - name: Build the site in strict mode
+        # Fails on missing codeinclude files and on links to pages that don't exist.
+        run: mkdocs build --strict
+      - name: Check docs for problems MkDocs doesn't report
+        run: python .github/scripts/check_docs.py

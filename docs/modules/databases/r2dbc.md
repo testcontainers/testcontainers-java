@@ -63,3 +63,21 @@ If you already have an instance of the database container, you can get an instan
 <!--codeinclude--> 
 [Creating `ConnectionFactoryOptions` from an instance)](../../../modules/postgresql/src/test/java/org/testcontainers/containers/PostgreSQLR2DBCDatabaseContainerTest.java) inside_block:get_options
 <!--/codeinclude-->
+
+## Adding this module to your project dependencies
+
+Add the following dependency to your `pom.xml`/`build.gradle` file, together with the module of the database you use (e.g. `testcontainers-postgresql`):
+
+=== "Gradle"
+    ```groovy
+    testImplementation "org.testcontainers:testcontainers-r2dbc:{{latest_version}}"
+    ```
+=== "Maven"
+    ```xml
+    <dependency>
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers-r2dbc</artifactId>
+        <version>{{latest_version}}</version>
+        <scope>test</scope>
+    </dependency>
+    ```
