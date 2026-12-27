@@ -19,6 +19,12 @@ class HiveMQExtensionTest {
     }
 
     @Test
+    void builder_bootstrapClass_exception() {
+        assertThatExceptionOfType(IllegalArgumentException.class)
+            .isThrownBy(() -> HiveMQExtension.builder().mainClass(String.class));
+    }
+
+    @Test
     void builder_mainClassFromAnotherClassLoader_accepted() throws Exception {
         // The extension and its SDK come from a classloader that Testcontainers' own classloader
         // doesn't delegate to, as in an application server or a build tool plugin.

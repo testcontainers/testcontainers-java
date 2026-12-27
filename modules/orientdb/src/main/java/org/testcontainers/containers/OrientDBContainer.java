@@ -173,7 +173,8 @@ public class OrientDBContainer extends GenericContainer<OrientDBContainer> {
         try {
             // The script belongs to the user's code, which the context classloader can see even when
             // Testcontainers is loaded by a parent classloader.
-            URL resource = Thread.currentThread().getContextClassLoader().getResource(path);
+            ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
+            URL resource = contextClassLoader != null ? contextClassLoader.getResource(path) : null;
             if (resource == null) {
                 // classloader: fallback for resources the context classloader can't see
                 resource = getClass().getClassLoader().getResource(path);

@@ -41,4 +41,23 @@ class OrientDBContainerScriptTest {
             thread.setContextClassLoader(original);
         }
     }
+
+    @Test
+    void shouldFallBackWhenThereIsNoContextClassLoader() {
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        try (
+            OrientDBContainer orientdb = new OrientDBContainer(DockerImageName.parse("orientdb:3.2.0-tp3"))
+                .withScriptPath("initscript.osql")
+        ) {
+            orientdb.start();
+            thread.setContextClassLoader(null);
+
+            ODatabaseSession session = orientdb.getSession();
+
+            assertThat(session.query("SELECT FROM Person").stream()).hasSize(4);
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+    }
 }

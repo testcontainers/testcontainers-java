@@ -69,7 +69,7 @@
         <module name="RegexpSinglelineJava">
             <property name="id" value="classloaderLookup"/>
             <property name="format"
-                      value="\bClass\.forName\((?![^;]*,)|\.class\.getClassLoader\(\)|\bgetClass\(\)\.getClassLoader\(\)"/>
+                      value="\bClass\.forName\([^,()]*(?:\([^()]*\)[^,()]*)*\)|\.class\.getClassLoader\(\)|\bgetClass\(\)\.getClassLoader\(\)"/>
             <property name="message"
                       value="Look up user classes and resources through the thread context classloader as well. If this lookup is right as it is, explain why in a `// classloader: &lt;reason&gt;` comment on the line above."/>
             <property name="ignoreComments" value="true"/>

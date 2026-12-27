@@ -301,13 +301,13 @@ public class HiveMQExtension {
         public @NotNull Builder mainClass(final @NotNull Class<?> mainClass) {
             try {
                 // Resolve the SDK interface where the main class resolves it: Testcontainers' own
-                // classloader may not see the SDK, or may see another copy of it.
-                // classloader: uses the main class's classloader
-                final Class<?> extensionMain = Class.forName(
-                    EXTENSION_MAIN_CLASS_NAME,
-                    false,
-                    mainClass.getClassLoader()
-                );
+                // classloader may not see the SDK, or may see another copy of it. Classes from the
+                // bootstrap classloader (e.g. String) can't implement it; check them the old way.
+                final ClassLoader mainClassLoader = mainClass.getClassLoader();
+                final Class<?> extensionMain = mainClassLoader != null
+                    ? Class.forName(EXTENSION_MAIN_CLASS_NAME, false, mainClassLoader)
+                    // classloader: bootstrap classes can't see the SDK
+                    : Class.forName(EXTENSION_MAIN_CLASS_NAME);
                 if (!extensionMain.isAssignableFrom(mainClass)) {
                     throw new IllegalArgumentException(
                         "The provided class does not implement '" + EXTENSION_MAIN_CLASS_NAME + "'"
