@@ -129,6 +129,7 @@ class SetupDockerHostTest(unittest.TestCase):
         self.assertFalse(self.check("{run: 'DOCKER_HOST=%s ./gradlew test'}" % self.SOCK))
         self.assertFalse(self.check("{run: 'echo \"DOCKER_HOST=%s\" >> \"$GITHUB_ENV\"'}" % self.SOCK))
         self.assertFalse(self.check("{run: 'printf \"DOCKER_HOST=%%s\\n\" \"%s\" >> $GITHUB_ENV'}" % self.SOCK))
+        self.assertFalse(self.check("{run: 'echo \" # note\"; DOCKER_HOST=%s ./gradlew test'}" % self.SOCK))
 
     def test_rejected_handoffs(self):
         self.assertTrue(self.check(None))
@@ -167,6 +168,7 @@ class LabelerVersionTest(unittest.TestCase):
                 for uses, version in [
                     ("actions/labeler@v6", 6),
                     ("actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v5.0.0", 5),
+                    ("actions/labeler@v7\n# was: uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v4.0.0", 7),
                 ]:
                     (Path(tmp) / "labeler.yml").write_text("steps:\n  - uses: %s\n" % uses, encoding="utf-8")
                     self.assertEqual(cw.labeler_major_version(), version)

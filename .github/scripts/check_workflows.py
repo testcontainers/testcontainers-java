@@ -168,7 +168,25 @@ def local_action_runs(uses, seen=None):
 
 
 def strip_comments(script):
-    return "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in script.splitlines())
+    """Drop shell comments: a `#` at the start of a word, outside quotes."""
+    lines = []
+    for line in script.splitlines():
+        quote, escaped, kept = None, False, []
+        for index, char in enumerate(line):
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote != "'":
+                escaped = True
+            elif quote:
+                if char == quote:
+                    quote = None
+            elif char in "'\"":
+                quote = char
+            elif char == "#" and (index == 0 or line[index - 1].isspace()):
+                break
+            kept.append(char)
+        lines.append("".join(kept))
+    return "\n".join(lines)
 
 
 def step_runs_gradle(step):
@@ -245,8 +263,11 @@ def exports_docker_host(script, sock):
 def labeler_major_version():
     for workflow_file in WORKFLOWS.glob("*.y*ml"):
         # `@v7`, or a pinned SHA with its version in a comment (`@<sha> # v7.0.1`)
+        # Only active steps: a commented-out `uses:` line doesn't count.
         match = re.search(
-            r"uses:\s*actions/labeler@(?:v(\d+)|[0-9a-f]{40}\s+#\s*v(\d+))", workflow_file.read_text(encoding="utf-8")
+            r"^[ \t]*(?:-[ \t]+)?uses:[ \t]*actions/labeler@(?:v(\d+)|[0-9a-f]{40}[ \t]+#[ \t]*v(\d+))",
+            workflow_file.read_text(encoding="utf-8"),
+            re.M,
         )
         if match:
             return int(match.group(1) or match.group(2))
