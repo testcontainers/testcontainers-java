@@ -1,4 +1,4 @@
-name: Tests against recent Docker engine releases
+name: Tests against recent and oldest supported Docker engine releases
 
 on:
   workflow_dispatch:
@@ -25,6 +25,9 @@ jobs:
           - { install-docker-type: "STABLE", version: "${{ inputs.version }}", channel: stable, rootless: false }
           - { install-docker-type: "ROOTLESS", version: "${{ inputs.version }}", channel: stable, rootless: true }
           - { install-docker-type: "ROOTFUL", version: edge, channel: test, rootless: false }
+          # The oldest engine we keep working with. Raising the default API version to 1.44
+          # broke every user on Docker < 25 (#11232, fixed by #11346) without any CI signal.
+          - { install-docker-type: "OLDEST", version: "v20.10.24", channel: stable, rootless: false }
     name: "Core tests using Docker ${{ matrix.install-docker-type }} (channel ${{ matrix.channel }})"
     runs-on: ubuntu-22.04
     steps:
@@ -53,7 +56,8 @@ jobs:
       - uses: ./.github/actions/setup-junit-report
 
       - name: Notify to Slack on failures
-        if: failure()
+        # Only for main, so test runs dispatched on other branches don't page anyone.
+        if: failure() && github.ref == 'refs/heads/main'
         id: slack
         uses: slackapi/slack-github-action@v4.0.0
         with:
