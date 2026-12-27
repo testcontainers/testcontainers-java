@@ -52,6 +52,11 @@ class CodeincludeTest(unittest.TestCase):
             with self.subTest(entry=entry):
                 self.assertIn("can't be parsed", " ".join(self.errors(entry)))
 
+    def test_unmatched_delimiters(self):
+        errors = []
+        check_docs.check_codeincludes(self.page, "<!--codeinclude-->\n[Usage](Example.java) inside_block:usage\n", errors)
+        self.assertIn("unmatched", " ".join(errors))
+
     def test_lines_selector(self):
         self.assertIn("`lines:` selectors", " ".join(self.errors("[Usage](Example.java) lines:1-3")))
 
