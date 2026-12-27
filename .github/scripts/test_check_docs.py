@@ -73,7 +73,7 @@ class Junit4Test(unittest.TestCase):
         return errors
 
     def test_rule_api_is_rejected_everywhere(self):
-        for text in ("Start Vault as a `@ClassRule`:", "    @Rule", "Add a @Rule to your test"):
+        for text in ("Start Vault as a `@ClassRule`:", "    @Rule", "Add a @Rule to your test", "@org.junit.ClassRule"):
             self.assertTrue(self.errors("modules/vault.md", text), text)
             self.assertTrue(self.errors("test_framework_integration/junit_4.md", text), text)
 

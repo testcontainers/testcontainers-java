@@ -43,7 +43,7 @@ DOCS = ROOT / "docs"
 
 # Pages that may mention JUnit 4, to explain how to use Testcontainers without its old integration.
 PAGES_ABOUT_JUNIT_4 = {"test_framework_integration/junit_4.md"}
-JUNIT_4_RULE = re.compile(r"@(?:Class)?Rule\b")
+JUNIT_4_RULE = re.compile(r"@(?:org\.junit\.)?(?:Class)?Rule\b")
 JUNIT_4 = re.compile(r"\bJUnit[ -]?4(?!\d)", re.I)
 SOURCE_SUFFIXES = (".java", ".kt", ".groovy")
 
