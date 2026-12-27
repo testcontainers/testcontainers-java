@@ -78,13 +78,21 @@ subprojects {
     }
 
     // specific modules should be excluded from publication
-    if ( ! ["test-support", "testcontainers-jdbc-test"].contains(it.name) && !it.path.startsWith(":docs:") && it != project(":docs") ) {
+    def unpublishedProjects = ["test-support", "testcontainers-jdbc-test"]
+    // A stale name here silently publishes the project (testcontainers-jdbc-test after the 2.0 rename, #11115).
+    unpublishedProjects.each { name ->
+        if (rootProject.findProject(":$name") == null) {
+            throw new GradleException("Project '$name' is excluded from publication but doesn't exist. Was it renamed?")
+        }
+    }
+    if ( ! unpublishedProjects.contains(it.name) && !it.path.startsWith(":docs:") && it != project(":docs") ) {
         apply from: "$rootDir/gradle/publishing.gradle"
 
         if (it.name != "bom") {
             apply plugin: "me.champeau.gradle.japicmp"
             tasks.register('japicmp', me.champeau.gradle.japicmp.JapicmpTask)
             apply from: "$rootDir/gradle/japicmp.gradle"
+            apply from: "$rootDir/gradle/verify-published-jar.gradle"
         }
     }
 
