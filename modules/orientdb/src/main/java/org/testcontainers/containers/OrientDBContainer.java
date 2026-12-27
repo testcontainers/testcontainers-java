@@ -171,7 +171,14 @@ public class OrientDBContainer extends GenericContainer<OrientDBContainer> {
     @Deprecated
     private void loadScript(String path, ODatabaseSession session) {
         try {
-            URL resource = getClass().getClassLoader().getResource(path);
+            // The script belongs to the user's code, which the context classloader can see even when
+            // Testcontainers is loaded by a parent classloader.
+            ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
+            URL resource = contextClassLoader != null ? contextClassLoader.getResource(path) : null;
+            if (resource == null) {
+                // classloader: fallback for resources the context classloader can't see
+                resource = getClass().getClassLoader().getResource(path);
+            }
 
             if (resource == null) {
                 LOGGER.warn("Could not load classpath init script: {}", scriptPath);

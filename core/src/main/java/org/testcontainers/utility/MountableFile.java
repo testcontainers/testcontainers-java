@@ -134,6 +134,7 @@ public class MountableFile implements Transferable {
         // try context and system classloaders as well
         classLoadersToSearch.add(Thread.currentThread().getContextClassLoader());
         classLoadersToSearch.add(ClassLoader.getSystemClassLoader());
+        // classloader: one of several classloaders searched, the context classloader included
         classLoadersToSearch.add(MountableFile.class.getClassLoader());
 
         for (final ClassLoader classLoader : classLoadersToSearch) {

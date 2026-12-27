@@ -59,6 +59,31 @@
         <module name="OneStatementPerLineCheck"/>
         <module name="ModifierOrder" />
         <module name="SingleSpaceSeparator" />
+        <!--
+            Classes and resources named by users (image substitutors, JDBC drivers, init functions,
+            init scripts) must be looked up through the thread context classloader too, or they are
+            not found when Testcontainers is loaded by a parent classloader (#6926, #5167).
+            Where a lookup through the defining classloader is right, explain it on the line above:
+            // classloader: <reason>
+        -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="classloaderLookup"/>
+            <property name="format"
+                      value="\bClass\.forName\((?:[^,()&quot;]|&quot;(?:[^&quot;\\]|\\.)*&quot;|\((?:[^()&quot;]|&quot;(?:[^&quot;\\]|\\.)*&quot;|\((?:[^()&quot;]|&quot;(?:[^&quot;\\]|\\.)*&quot;)*\))*\))*\)|\.class\.getClassLoader\(\)|\bgetClass\(\)\.getClassLoader\(\)"/>
+            <property name="message"
+                      value="Look up user classes and resources through the thread context classloader as well. If this lookup is right as it is, explain why in a `// classloader: &lt;reason&gt;` comment on the line above."/>
+            <property name="ignoreComments" value="true"/>
+        </module>
+        <module name="SuppressWithNearbyCommentFilter">
+            <property name="commentFormat" value="classloader: \S"/>
+            <property name="idFormat" value="classloaderLookup"/>
+            <property name="influenceFormat" value="1"/>
+        </module>
+    </module>
+    <!-- Tests may load classes the way they like. -->
+    <module name="SuppressionSingleFilter">
+        <property name="id" value="classloaderLookup"/>
+        <property name="files" value="[\\/]src[\\/]test[\\/]"/>
     </module>
     <module name="RegexpSingleline">
         <property name="format" value="^\s*\*\s*@author"/>

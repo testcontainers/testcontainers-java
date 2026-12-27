@@ -40,6 +40,7 @@ class ClasspathScanner {
      * context classloader. Results are currently alphabetically sorted.
      */
     static Stream<URL> scanFor(final String name) {
+        // classloader: scans the context classloader too
         return scanFor(name, ClasspathScanner.class.getClassLoader(), Thread.currentThread().getContextClassLoader());
     }
 
