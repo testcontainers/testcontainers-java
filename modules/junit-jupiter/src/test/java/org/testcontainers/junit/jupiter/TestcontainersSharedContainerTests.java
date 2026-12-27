@@ -9,11 +9,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 class TestcontainersSharedContainerTests {
 
+    // sharedContainer {
     @Container
     private static final GenericContainer<?> GENERIC_CONTAINER = new GenericContainer<>(
         JUnitJupiterTestImages.HTTPD_IMAGE
     )
         .withExposedPorts(80);
+
+    // }
 
     private static String lastContainerId;
 

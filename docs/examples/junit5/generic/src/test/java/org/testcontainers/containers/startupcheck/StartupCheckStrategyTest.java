@@ -1,13 +1,13 @@
 package org.testcontainers.containers.startupcheck;
 
 import lombok.SneakyThrows;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Suite;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.output.OutputFrame;
 import org.testcontainers.containers.output.WaitingConsumer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
@@ -16,14 +16,6 @@ import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@RunWith(Suite.class)
-@Suite.SuiteClasses(
-    {
-        StartupCheckStrategyTest.OneShotStrategyTest.class,
-        StartupCheckStrategyTest.IndefiniteOneShotStrategyTest.class,
-        StartupCheckStrategyTest.MinimumDurationStrategyTest.class,
-    }
-)
 public class StartupCheckStrategyTest {
 
     private static final String HELLO_TESTCONTAINERS = "Hello Testcontainers!";
@@ -35,9 +27,11 @@ public class StartupCheckStrategyTest {
         consumer.waitUntil(frame -> frame.getUtf8String().contains(HELLO_TESTCONTAINERS), 30, TimeUnit.SECONDS);
     }
 
-    public static class OneShotStrategyTest {
+    @Nested
+    @Testcontainers
+    class OneShotStrategyTest {
 
-        @Rule
+        @Container
         // spotless:off
         // withOneShotStrategy {
         public GenericContainer<?> bboxWithOneShot = new GenericContainer<>(DockerImageName.parse("busybox:1.31.1"))
@@ -58,9 +52,11 @@ public class StartupCheckStrategyTest {
         }
     }
 
-    public static class IndefiniteOneShotStrategyTest {
+    @Nested
+    @Testcontainers
+    class IndefiniteOneShotStrategyTest {
 
-        @Rule
+        @Container
         // spotless:off
         // withIndefiniteOneShotStrategy {
         public GenericContainer<?> bboxWithIndefiniteOneShot = new GenericContainer<>(
@@ -83,9 +79,11 @@ public class StartupCheckStrategyTest {
         }
     }
 
-    public static class MinimumDurationStrategyTest {
+    @Nested
+    @Testcontainers
+    class MinimumDurationStrategyTest {
 
-        @Rule
+        @Container
         // spotless:off
         // withMinimumDurationStrategy {
         public GenericContainer<?> bboxWithMinimumDuration = new GenericContainer<>(

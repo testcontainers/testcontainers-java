@@ -7,16 +7,19 @@ See [Database containers](./index.md) for documentation and usage that is common
 
 ## Usage example
 
+The examples use the [JUnit 5 extension](../../test_framework_integration/junit_5.md) (`testcontainers-junit-jupiter`) and [AssertJ](https://assertj.github.io/doc/).
+
 Running Presto as a stand-in for in a test:
 
 ```java
-public class SomeTest {
+@Testcontainers
+class SomeTest {
 
-    @Rule
-    public PrestoContainer presto = new PrestoContainer();
-    
+    @Container
+    PrestoContainer presto = new PrestoContainer("ghcr.io/trinodb/presto:344");
+
     @Test
-    public void someTestMethod() {
+    void someTestMethod() {
         String url = presto.getJdbcUrl();
 
         ... create a connection and run test as normal
@@ -34,12 +37,14 @@ Presto comes with several catalogs preconfigured. Most useful ones for testing a
 Example test using the `tpch` and `memory` catalogs:
 
 ```java
-public class SomeTest {
-    @Rule
-    public PrestoContainer prestoSql = new PrestoContainer();
+@Testcontainers
+class SomeTest {
+
+    @Container
+    PrestoContainer prestoSql = new PrestoContainer("ghcr.io/trinodb/presto:344");
 
     @Test
-    public void queryMemoryAndTpchConnectors() throws SQLException {
+    void queryMemoryAndTpchConnectors() throws SQLException {
         try (Connection connection = prestoSql.createConnection();
              Statement statement = connection.createStatement()) {
             // Prepare data
@@ -56,7 +61,7 @@ public class SomeTest {
                 while (resultSet.next()) {
                     actualElements.add(resultSet.getInt("element"));
                 }
-                Assert.assertEquals(Arrays.asList(2, 4, 42, 42, 42), actualElements);
+                assertThat(actualElements).containsExactly(2, 4, 42, 42, 42);
             }
         }
     }

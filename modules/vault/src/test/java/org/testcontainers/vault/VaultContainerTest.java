@@ -16,7 +16,7 @@ import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * This test shows the pattern to use the VaultContainer @ClassRule for a junit test. It also has tests that ensure
+ * This test shows the pattern to use the VaultContainer in a JUnit 5 test. It also has tests that ensure
  * the secrets were added correctly by reading from Vault with the CLI, over HTTP and over Client Library.
  */
 class VaultContainerTest {
