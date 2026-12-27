@@ -157,6 +157,22 @@ class BumpTest(unittest.TestCase):
         )
         self.assertFalse(bti.ambiguous)
 
+    def test_excluded_ambiguous_image_constants_are_not_reported(self):
+        java = self.module / "src" / "test" / "java"
+        for package, repository in (("y", "mysql"), ("z", "postgres")):
+            (java / package).mkdir()
+            (java / package / "Images.java").write_text(
+                f'IMAGE = DockerImageName.parse("{repository}");\n', encoding="utf-8"
+            )
+        (java / "a").mkdir()
+        test = java / "a" / "FooTest.java"
+        test.write_text('x = IMAGE.withTag("8.0.36"); // image-check: not pulled\n', encoding="utf-8")
+        bti.bump(self.module)
+        self.assertFalse(bti.ambiguous)
+        test.write_text('x = IMAGE.withTag("8.0.36");\n', encoding="utf-8")
+        bti.bump(self.module)
+        self.assertTrue(bti.ambiguous)
+
     def test_shared_tag_constant_with_two_different_newest_tags(self):
         TAGS["mysql"].append("16.1")
         TAGS["mysql"].append("16.9")
