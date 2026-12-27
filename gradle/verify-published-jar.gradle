@@ -158,11 +158,20 @@ verifyTasks << tasks.register('verifyPublishedPom') {
     doLast {
         File pom = generatePom.get().destination
         def xml = new groovy.xml.XmlSlurper().parse(pom)
-        def dependencies = xml.dependencies.dependency + xml.dependencyManagement.dependencies.dependency
-        def coordinates = dependencies.collect { "${it.groupId.text()}:${it.artifactId.text()}".toString() }
+        // GPathResult's + appends XML nodes instead of joining the selections, so work on plain lists.
+        def coordinatesOf = { nodes -> nodes.list().collect { "${it.groupId.text()}:${it.artifactId.text()}".toString() } }
+        def sections = [
+            'dependencies': coordinatesOf(xml.dependencies.dependency),
+            'dependencyManagement': coordinatesOf(xml.dependencyManagement.dependencies.dependency),
+        ]
         def errors = []
-        coordinates.countBy { it }.findAll { it.value > 1 }.each { errors << "${it.key} is listed ${it.value} times" }
-        coordinates.findAll { it.startsWith('org.testcontainers:') }.each { coordinate ->
+        // A dependency may legally appear in both sections, so duplicates are checked per section.
+        sections.each { section, coordinates ->
+            coordinates.countBy { it }.findAll { it.value > 1 }.each {
+                errors << "${it.key} is listed ${it.value} times in <${section}>"
+            }
+        }
+        sections.values().flatten().unique().findAll { it.startsWith('org.testcontainers:') }.each { coordinate ->
             def name = coordinate.substring('org.testcontainers:'.length())
             if (allNames.get().contains(name) && !publishedNames.get().contains(name)) {
                 errors << "depends on ${coordinate}, which is not published"
