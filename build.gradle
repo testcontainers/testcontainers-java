@@ -92,8 +92,8 @@ subprojects {
             apply plugin: "me.champeau.gradle.japicmp"
             tasks.register('japicmp', me.champeau.gradle.japicmp.JapicmpTask)
             apply from: "$rootDir/gradle/japicmp.gradle"
-            apply from: "$rootDir/gradle/verify-published-jar.gradle"
         }
+        apply from: "$rootDir/gradle/verify-published-jar.gradle"
     }
 
     test {
