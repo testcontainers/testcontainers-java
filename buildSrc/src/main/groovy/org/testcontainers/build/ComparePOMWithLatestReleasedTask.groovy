@@ -10,6 +10,11 @@ class ComparePOMWithLatestReleasedTask extends DefaultTask {
     @Input
     Set<String> ignore = []
 
+    ComparePOMWithLatestReleasedTask() {
+        // Compares against the latest release on Maven Central, so it can't run offline.
+        onlyIf("not offline") { !project.gradle.startParameter.offline }
+    }
+
     @TaskAction
     def doCompare() {
         def rootNode = new XmlSlurper().parse(project.tasks.generatePomFileForMavenJavaPublication.destination)

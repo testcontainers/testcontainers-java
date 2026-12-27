@@ -1,0 +1,187 @@
+import java.util.jar.JarFile
+import java.util.regex.Pattern
+
+// Verifies the JAR that is published to Maven Central, not the classes Gradle compiled.
+// Both checks exist because a release shipped a broken artifact that all tests passed against:
+//
+// 1. Every class must be Java 8 bytecode (major version 52). testcontainers-spock 1.20.5 was
+//    compiled by groovyc for Java 17 and failed for Java 8 users (#10036). `options.release = 8`
+//    only covers javac, so this checks the output of every compiler.
+// 2. Every `org.testcontainers.shaded.*` class a JAR refers to must exist in that JAR or in the
+//    published JAR of a project it depends on. 2.0.x modules referred to a shaded commons-io that
+//    core no longer shipped, causing NoClassDefFoundError at runtime (#11481, also #6161).
+
+def maxMajorVersion = 52 // Java 8
+
+// Shaded classes that may be missing because the code using them only runs when they are present.
+def optionalShadedPackages = [
+    // OkHttp's BouncyCastlePlatform is only used when BC JSSE is on the classpath; its
+    // Class.forName probe is relocated too, so it never finds it and falls back.
+    'org/testcontainers/shaded/org/bouncycastle/jsse/',
+]
+def shadedReference = Pattern.compile('L(org/testcontainers/shaded/[^;]+);')
+
+// Only api/provided dependencies end up in the published POM (gradle/publishing.gradle), so only
+// their JARs reach users. An implementation-only project dependency doesn't count.
+static Set<Project> projectsOnClasspath(Project project) {
+    Set<Project> dependencies = ['api', 'provided'].collectMany {
+        project.configurations.getByName(it).dependencies.withType(ProjectDependency)*.dependencyProject
+    } as Set
+    return dependencies + dependencies.collectMany { projectsOnClasspath(it) }
+}
+
+static void skipAttributes(DataInputStream input) {
+    int attributes = input.readUnsignedShort()
+    for (int a = 0; a < attributes; a++) {
+        input.readUnsignedShort()
+        input.skipBytes(input.readInt())
+    }
+}
+
+/**
+ * Reads the types a class file links against: class constants and the descriptors of the fields
+ * and methods it refers to (constant pool), plus the descriptors of the fields and methods it
+ * declares. Other strings, such as Kotlin metadata, are not references and are ignored.
+ */
+static List<String> referencedTypes(DataInputStream input) {
+    def typeIndexes = []
+    def utf8 = [:]
+    int count = input.readUnsignedShort()
+    for (int i = 1; i < count; i++) {
+        int tag = input.readUnsignedByte()
+        switch (tag) {
+            case 1: utf8[i] = input.readUTF(); break
+            case 7: case 16: typeIndexes << input.readUnsignedShort(); break // Class, MethodType
+            case 12: input.readUnsignedShort(); typeIndexes << input.readUnsignedShort(); break // NameAndType
+            case 8: case 19: case 20: input.readUnsignedShort(); break
+            case 15: input.readUnsignedByte(); input.readUnsignedShort(); break
+            case 3: case 4: case 9: case 10: case 11: case 17: case 18: input.readInt(); break
+            case 5: case 6: input.readLong(); i++; break
+            default: throw new IllegalStateException("Unknown constant pool tag $tag")
+        }
+    }
+    input.readUnsignedShort() // access flags
+    input.readUnsignedShort() // this class
+    input.readUnsignedShort() // super class
+    input.skipBytes(2 * input.readUnsignedShort()) // interfaces
+    2.times { // fields, then methods
+        int members = input.readUnsignedShort()
+        for (int m = 0; m < members; m++) {
+            input.readUnsignedShort() // access flags
+            input.readUnsignedShort() // name
+            typeIndexes << input.readUnsignedShort() // descriptor
+            skipAttributes(input)
+        }
+    }
+    return typeIndexes.collect { utf8[it] }
+}
+
+def verifyTasks = []
+
+// The BOM publishes only a POM.
+if (project.name != 'bom') {
+    verifyTasks << tasks.register('verifyPublishedJar') {
+        group = 'verification'
+        description = 'Checks the published JAR for Java 8 bytecode and resolvable shaded classes.'
+
+        def ownJar = tasks.named('shadowJar')
+        def dependencyJarTasks = project.provider { projectsOnClasspath(project).collect { it.tasks.named('shadowJar').get() } }
+        def dependencyJars = dependencyJarTasks.map { tasks -> tasks.collect { it.archiveFile.get().asFile } }
+        inputs.files(ownJar).withPathSensitivity(PathSensitivity.NONE)
+        inputs.files(dependencyJarTasks).withPathSensitivity(PathSensitivity.NONE)
+        def marker = layout.buildDirectory.file('verifyPublishedJar/ok')
+        outputs.file(marker)
+
+        doLast {
+            File jar = ownJar.get().archiveFile.get().asFile
+            Set<String> available = [] as Set
+            ([jar] + dependencyJars.get()).each { file ->
+                new JarFile(file).withCloseable { jf ->
+                    jf.entries().each { if (it.name.endsWith('.class')) { available << it.name.replaceAll(/\.class$/, '') } }
+                }
+            }
+
+            def errors = []
+            new JarFile(jar).withCloseable { jf ->
+                jf.entries().each { entry ->
+                    if (!entry.name.endsWith('.class') || entry.name.startsWith('META-INF/versions/')) {
+                        return
+                    }
+                    new DataInputStream(new BufferedInputStream(jf.getInputStream(entry))).withCloseable { input ->
+                        if ((input.readInt() & 0xFFFFFFFFL) != 0xCAFEBABEL) {
+                            return
+                        }
+                        input.readUnsignedShort() // minor version
+                        int major = input.readUnsignedShort()
+                        if (major > maxMajorVersion) {
+                            errors << "${entry.name} is class file version $major, but published classes must run on Java 8 (version $maxMajorVersion)"
+                        }
+                        referencedTypes(input).each { type ->
+                            // Class constants hold internal names (a/b/C), descriptors hold La/b/C;.
+                            def matcher = shadedReference.matcher(type.startsWith('[') || type.startsWith('(') ? type : "L${type};")
+                            while (matcher.find()) {
+                                def shaded = matcher.group(1)
+                                if (!available.contains(shaded) && !optionalShadedPackages.any { shaded.startsWith(it) }) {
+                                    errors << "${entry.name} refers to ${shaded.replace('/', '.')}, which is in neither this JAR nor the published JARs it depends on"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            errors = errors.unique()
+            if (!errors.isEmpty()) {
+                throw new GradleException("Published JAR ${jar.name} is broken:\n  " + errors.take(50).join('\n  ') + (errors.size() > 50 ? "\n  ... and ${errors.size() - 50} more" : ''))
+            }
+            marker.get().asFile.text = 'ok'
+        }
+    }
+}
+
+// Checks the generated POM: duplicated dependencies (#6931) and dependencies on projects that
+// are never published, which would make the artifact unresolvable for users.
+verifyTasks << tasks.register('verifyPublishedPom') {
+    group = 'verification'
+    description = 'Checks the published POM for duplicated or unpublished dependencies.'
+    def generatePom = tasks.named('generatePomFileForMavenJavaPublication')
+    inputs.files(generatePom).withPathSensitivity(PathSensitivity.NONE)
+    def marker = layout.buildDirectory.file('verifyPublishedPom/ok')
+    outputs.file(marker)
+    def publishedNames = project.provider {
+        rootProject.subprojects.findAll { it.plugins.hasPlugin('maven-publish') }*.name as Set
+    }
+    def allNames = project.provider { rootProject.subprojects*.name as Set }
+    // Excluding a project from publication changes the result without changing this POM.
+    inputs.property('publishedNames', publishedNames.map { it.sort() })
+    inputs.property('allNames', allNames.map { it.sort() })
+
+    doLast {
+        File pom = generatePom.get().destination
+        def xml = new groovy.xml.XmlSlurper().parse(pom)
+        // GPathResult's + appends XML nodes instead of joining the selections, so work on plain lists.
+        def coordinatesOf = { nodes -> nodes.list().collect { "${it.groupId.text()}:${it.artifactId.text()}".toString() } }
+        def sections = [
+            'dependencies': coordinatesOf(xml.dependencies.dependency),
+            'dependencyManagement': coordinatesOf(xml.dependencyManagement.dependencies.dependency),
+        ]
+        def errors = []
+        // A dependency may legally appear in both sections, so duplicates are checked per section.
+        sections.each { section, coordinates ->
+            coordinates.countBy { it }.findAll { it.value > 1 }.each {
+                errors << "${it.key} is listed ${it.value} times in <${section}>"
+            }
+        }
+        sections.values().flatten().unique().findAll { it.startsWith('org.testcontainers:') }.each { coordinate ->
+            def name = coordinate.substring('org.testcontainers:'.length())
+            if (allNames.get().contains(name) && !publishedNames.get().contains(name)) {
+                errors << "depends on ${coordinate}, which is not published"
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new GradleException("Published POM ${pom} is broken:\n  " + errors.join('\n  '))
+        }
+        marker.get().asFile.text = 'ok'
+    }
+}
+
+tasks.named('check') { dependsOn(verifyTasks) }
