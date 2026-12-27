@@ -108,6 +108,12 @@ def snippet_params(raw):
 
 
 def check_codeincludes(md_file, text, errors):
+    opening, closing = text.count("<!--codeinclude-->"), text.count("<!--/codeinclude-->")
+    if opening != closing:
+        errors.append(
+            f"{md_file.relative_to(ROOT)}: {opening} `<!--codeinclude-->` but {closing} `<!--/codeinclude-->`, so "
+            f"the plugin skips the unmatched block"
+        )
     for block in CODEINCLUDE_BLOCK.finditer(text):
         body = block.group(1)
         # The plugin silently drops whatever its pattern can't parse: a link whose selector it
