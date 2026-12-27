@@ -124,8 +124,14 @@ def pipefail_shell(shell):
 def check_default_shell(path, workflow, errors):
     workflow_shell = ((workflow.get("defaults") or {}).get("run") or {}).get("shell")
     for job_name, job in (workflow.get("jobs") or {}).items():
-        if re.search(r"windows|self-hosted", str(job.get("runs-on", ""))):
-            continue  # Windows runners default to PowerShell, which has no pipefail problem.
+        runs_on = str(job.get("runs-on", ""))
+        # Windows runners default to PowerShell, which has no pipefail problem. This repository's
+        # unlabelled self-hosted runners are Windows (ci-windows.yml); a self-hosted job labelled
+        # linux/ubuntu/macos is checked.
+        if re.search(r"windows", runs_on, re.I) or (
+            "self-hosted" in runs_on and not re.search(r"linux|ubuntu|macos", runs_on, re.I)
+        ):
+            continue
         job_shell = ((job.get("defaults") or {}).get("run") or {}).get("shell", workflow_shell)
         for step in job.get("steps") or []:
             if "run" in step and not pipefail_shell(step.get("shell", job_shell)):
@@ -293,9 +299,11 @@ def exports_docker_host(script, sock):
     for line in strip_comments(script).splitlines():
         if not re.search(r">>\s*[\"']?\$\{?GITHUB_ENV\b", line):
             continue
-        if re.search(r"DOCKER_HOST=[\"']?" + sock, line):
+        # the written line must start with the assignment: `echo "DOCKER_HOST=..."` or `printf "DOCKER_HOST=%s\n" ...`
+        emitted = r"\b(?:echo|printf)(?:\s+-\w+)*\s+[\"']?DOCKER_HOST="
+        if re.search(emitted + sock, line):
             return True
-        if re.search(r"DOCKER_HOST=%s", line) and re.search(sock, line):
+        if re.search(emitted + "%s", line) and re.search(sock, line):
             return True
     return False
 

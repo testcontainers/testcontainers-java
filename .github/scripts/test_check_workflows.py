@@ -77,6 +77,8 @@ class DefaultShellTest(unittest.TestCase):
         for shell in ("bash --rcfile pipefail {0}", "bash -e {0} # pipefail"):
             self.assertFalse(cw.pipefail_shell(shell), shell)
         self.assertFalse(errors("jobs: {j: {runs-on: windows-latest, steps: [{run: x}]}}"))
+        self.assertFalse(errors("jobs: {j: {runs-on: [self-hosted, Windows], steps: [{run: x}]}}"))
+        self.assertTrue(errors("jobs: {j: {runs-on: [self-hosted, linux], steps: [{run: x}]}}"))
 
 
 class FiltersTest(unittest.TestCase):
@@ -174,6 +176,8 @@ class SetupDockerHostTest(unittest.TestCase):
         self.assertTrue(self.check("{run: 'echo \"DOCKER_HOST=%s\" # GITHUB_ENV'}" % self.SOCK))
         self.assertTrue(self.check("{run: \"# DOCKER_HOST=%s ./gradlew test\\n./gradlew test\"}" % self.SOCK))
         self.assertTrue(self.check("{run: 'echo \"DOCKER_HOST=%s ./gradlew test\"; ./gradlew test'}" % self.SOCK))
+        # The written line must start with the assignment.
+        self.assertTrue(self.check("{run: 'echo \"prefix DOCKER_HOST=%s\" >> \"$GITHUB_ENV\"'}" % self.SOCK))
         # An export after the Gradle step is too late.
         self.assertTrue(
             self.check("{run: ./gradlew test}, {run: 'echo \"DOCKER_HOST=%s\" >> \"$GITHUB_ENV\"'}" % self.SOCK)
