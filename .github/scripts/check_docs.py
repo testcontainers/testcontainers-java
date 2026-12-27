@@ -98,10 +98,11 @@ def snippet_params(raw):
 
 def check_codeincludes(md_file, text, errors):
     opening, closing = text.count("<!--codeinclude-->"), text.count("<!--/codeinclude-->")
-    if opening != closing:
+    # Each delimiter must belong to a complete block; equal counts can still be out of order.
+    if not opening == closing == len(CODEINCLUDE_BLOCK.findall(text)):
         errors.append(
-            f"{md_file.relative_to(ROOT)}: {opening} `<!--codeinclude-->` but {closing} `<!--/codeinclude-->`, so "
-            f"the plugin skips the unmatched block"
+            f"{md_file.relative_to(ROOT)}: {opening} `<!--codeinclude-->` but {closing} `<!--/codeinclude-->`, or they are out of "
+            f"order, so the plugin skips the unmatched block"
         )
     for block in CODEINCLUDE_BLOCK.finditer(text):
         body = block.group(1)

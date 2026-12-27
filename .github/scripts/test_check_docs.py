@@ -56,6 +56,11 @@ class CodeincludeTest(unittest.TestCase):
         errors = []
         check_docs.check_codeincludes(self.page, "<!--codeinclude-->\n[Usage](Example.java) inside_block:usage\n", errors)
         self.assertIn("unmatched", " ".join(errors))
+        errors = []
+        reversed_block = "<!--/codeinclude-->\n[Usage](Example.java) inside_block:usage\n<!--codeinclude-->\n"
+        check_docs.check_codeincludes(self.page, reversed_block, errors)
+        self.assertIn("unmatched", " ".join(errors))
+        self.assertEqual(self.errors("[Usage](Example.java) inside_block:usage"), [])
 
     def test_lines_selector(self):
         self.assertIn("`lines:` selectors", " ".join(self.errors("[Usage](Example.java) lines:1-3")))
