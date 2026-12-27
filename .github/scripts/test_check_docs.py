@@ -73,7 +73,7 @@ class Junit4Test(unittest.TestCase):
         return errors
 
     def test_rule_api_is_rejected_everywhere(self):
-        for text in ("Start Vault as a `@ClassRule`:", "    @Rule", "Add a @Rule to your test", "@org.junit.ClassRule"):
+        for text in ("Start Vault as a `@ClassRule`:", "    @Rule", "Add a @Rule to your test", "@org.junit.ClassRule", "@org.junit.Rule"):
             self.assertTrue(self.errors("modules/vault.md", text), text)
             self.assertTrue(self.errors("test_framework_integration/junit_4.md", text), text)
 
@@ -111,11 +111,17 @@ class SnippetSourcesBuiltTest(unittest.TestCase):
                 self.assertIn("docs/examples/dropped", errors[0])
 
                 rule = root / "docs" / "examples" / "built" / "src" / "test" / "java" / "ExampleTest.java"
-                rule.write_text("class ExampleTest {\n    // usage {\n    @Rule\n    int x;\n    // }\n}\n", encoding="utf-8")
-                errors = []
                 text = "<!--codeinclude-->\n%s inside_block:usage\n<!--/codeinclude-->\n" % (link % "built")
-                check_docs.check_snippet_sources_are_built(page, text, {root / "docs" / "examples" / "built"}, errors)
-                self.assertIn("JUnit 4 rules", " ".join(errors))
+                for annotation in ("@Rule", "@org.junit.Rule", "@org.junit.ClassRule"):
+                    rule.write_text(
+                        "class ExampleTest {\n    // usage {\n    %s\n    int x;\n    // }\n}\n" % annotation,
+                        encoding="utf-8",
+                    )
+                    errors = []
+                    check_docs.check_snippet_sources_are_built(
+                        page, text, {root / "docs" / "examples" / "built"}, errors
+                    )
+                    self.assertIn("JUnit 4 rules", " ".join(errors), annotation)
             finally:
                 check_docs.ROOT = saved
 
