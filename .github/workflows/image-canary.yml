@@ -30,8 +30,8 @@ defaults:
   run:
     shell: bash
 
-env:
-  DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
+# No secrets on purpose: the canary runs whatever image upstream published last
+# (some privileged, such as k3s), so the jobs get no Develocity key or build scans.
 
 jobs:
   pinned_images_exist:
@@ -104,4 +104,4 @@ jobs:
         env:
           READ_ONLY_REMOTE_GRADLE_CACHE: true
           GRADLE_TASK: ${{ matrix.gradle_args }}
-        run: ./gradlew --no-daemon --continue --scan -Dorg.gradle.caching=false "$GRADLE_TASK"
+        run: ./gradlew --no-daemon --continue -Dorg.gradle.caching=false "$GRADLE_TASK"
