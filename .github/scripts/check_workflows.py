@@ -342,12 +342,19 @@ def labeler_globs(label, rules, v5_format, errors):
                     walk(value)
                 elif key == "changed-files":
                     for matcher in value if isinstance(value, list) else [value]:
+                        if not isinstance(matcher, dict):
+                            bad()
+                            continue
                         for matcher_key, patterns in matcher.items():
                             if matcher_key not in FILE_MATCHERS:
                                 errors.append(
                                     f".github/labeler.yml: label `{label}` uses unknown matcher `{matcher_key}`"
                                 )
-                            globs.extend([patterns] if isinstance(patterns, str) else patterns)
+                            patterns = [patterns] if isinstance(patterns, str) else patterns
+                            if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+                                bad()
+                                continue
+                            globs.extend(patterns)
                 elif key not in BRANCH_RULES:
                     bad()
         elif isinstance(rule, dict) and not v5_format and set(rule) <= set(GROUPS):

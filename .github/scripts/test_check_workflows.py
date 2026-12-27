@@ -207,6 +207,9 @@ class LabelerTest(unittest.TestCase):
         self.assertTrue(self.globs("l", [{"changed-files": [{"any-globs-to-any-file": "a/**"}]}])[1])  # typo
         self.assertTrue(self.globs("l", {"changed-files": [{"any-glob-to-any-file": "a/**"}]})[1])  # not a list
         self.assertTrue(self.globs("l", [{"changed-files": [{"any-glob-to-any-file": "a"}]}], v5=False)[1])
+        # malformed entries are reported, not a crash
+        self.assertTrue(self.globs("l", [{"changed-files": ["a/**"]}])[1])
+        self.assertTrue(self.globs("l", [{"changed-files": [{"any-glob-to-any-file": {"a": 1}}]}])[1])
 
 
 class LabelerVersionTest(unittest.TestCase):
