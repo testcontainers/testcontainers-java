@@ -218,6 +218,8 @@ class LabelerVersionTest(unittest.TestCase):
                     "steps:\n  # uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v4.0.0\n"
                     "  - uses: actions/labeler@v7\n",
                     "jobs: {l: {steps: [{uses: actions/labeler@v7}]}}\n",
+                    "# jobs: {l: {steps: [{uses: actions/labeler@v4}]}}\n"
+                    "jobs: {l: {steps: [{uses: actions/labeler@v7}]}}\n",
                 ):
                     (Path(tmp) / "labeler.yml").write_text(text, encoding="utf-8")
                     self.assertEqual(cw.labeler_major_version(), 7, text)

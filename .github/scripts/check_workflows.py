@@ -302,12 +302,15 @@ def labeler_major_version():
     for workflow_file in WORKFLOWS.glob("*.y*ml"):
         # `@v7`, or a pinned SHA with its version in a comment (`@<sha> # v7.0.1`)
         # Only active steps: a commented-out `uses:` line doesn't count.
-        match = re.search(
+        text = workflow_file.read_text(encoding="utf-8")
+        for match in re.finditer(
             r"(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)uses:[ \t]*actions/labeler@(?:v(\d+)|[0-9a-f]{40}[ \t]+#[ \t]*v(\d+))",
-            workflow_file.read_text(encoding="utf-8"),
+            text,
             re.M,
-        )
-        if match:
+        ):
+            # skip references inside a comment, e.g. `# steps: [{uses: actions/labeler@v4}]`
+            if "#" in text[text.rfind("\n", 0, match.start()) + 1 : match.start()]:
+                continue
             return int(match.group(1) or match.group(2))
     return None
 
