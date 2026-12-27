@@ -53,6 +53,22 @@ class ContinueOnErrorTest(unittest.TestCase):
         )
 
 
+class DefaultShellTest(unittest.TestCase):
+    def test_effective_shell_must_be_pipefail_bash(self):
+        def errors(text):
+            return errors_of(cw.check_default_shell, "w", workflow(text))
+
+        self.assertFalse(errors("defaults: {run: {shell: bash}}\njobs: {j: {runs-on: ubuntu-latest, steps: [{run: x}]}}"))
+        self.assertTrue(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x}]}}"))
+        self.assertTrue(errors("defaults: {run: {shell: sh}}\njobs: {j: {runs-on: ubuntu-latest, steps: [{run: x}]}}"))
+        self.assertTrue(
+            errors("defaults: {run: {shell: bash}}\njobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: sh}]}}")
+        )
+        self.assertTrue(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: 'bash -e {0}'}]}}"))
+        self.assertFalse(errors("jobs: {j: {runs-on: ubuntu-latest, steps: [{run: x, shell: 'bash -eo pipefail {0}'}]}}"))
+        self.assertFalse(errors("jobs: {j: {runs-on: windows-latest, steps: [{run: x}]}}"))
+
+
 class FiltersTest(unittest.TestCase):
     def test_branch_filter_must_exist(self):
         self.assertTrue(errors_of(cw.check_branch_filters, "w", workflow("on: {push: {branches: [maing]}}")))
@@ -137,6 +153,11 @@ class SetupDockerHostTest(unittest.TestCase):
         self.assertTrue(self.check("{run: 'echo %s'}" % self.SOCK))
         self.assertTrue(self.check("{run: 'echo \"DOCKER_HOST=%s\" # GITHUB_ENV'}" % self.SOCK))
         self.assertTrue(self.check("{run: \"# DOCKER_HOST=%s ./gradlew test\\n./gradlew test\"}" % self.SOCK))
+        self.assertTrue(self.check("{run: 'echo \"DOCKER_HOST=%s ./gradlew test\"; ./gradlew test'}" % self.SOCK))
+        # An export after the Gradle step is too late.
+        self.assertTrue(
+            self.check("{run: ./gradlew test}, {run: 'echo \"DOCKER_HOST=%s\" >> \"$GITHUB_ENV\"'}" % self.SOCK)
+        )
         # Only the Gradle steps' env counts, not a diagnostic step's.
         self.assertTrue(self.check("{run: docker info, env: {DOCKER_HOST: '%s'}}, {run: ./gradlew test}" % self.SOCK))
 
@@ -168,10 +189,16 @@ class LabelerVersionTest(unittest.TestCase):
                 for uses, version in [
                     ("actions/labeler@v6", 6),
                     ("actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v5.0.0", 5),
-                    ("actions/labeler@v7\n# was: uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v4.0.0", 7),
                 ]:
                     (Path(tmp) / "labeler.yml").write_text("steps:\n  - uses: %s\n" % uses, encoding="utf-8")
                     self.assertEqual(cw.labeler_major_version(), version)
+                for text in (
+                    "steps:\n  # uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v4.0.0\n"
+                    "  - uses: actions/labeler@v7\n",
+                    "jobs: {l: {steps: [{uses: actions/labeler@v7}]}}\n",
+                ):
+                    (Path(tmp) / "labeler.yml").write_text(text, encoding="utf-8")
+                    self.assertEqual(cw.labeler_major_version(), 7, text)
             finally:
                 cw.WORKFLOWS = saved
 

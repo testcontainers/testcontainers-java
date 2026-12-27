@@ -98,20 +98,24 @@ def triggers(workflow):
     return on or {}
 
 
+def pipefail_shell(shell):
+    """`bash` runs as `bash -eo pipefail {0}`; a custom shell string must ask for pipefail itself."""
+    return shell == "bash" or (str(shell).startswith("bash") and "pipefail" in str(shell))
+
+
 def check_default_shell(path, workflow, errors):
-    shell = (workflow.get("defaults") or {}).get("run", {}).get("shell")
-    if shell is None:
-        for job_name, job in (workflow.get("jobs") or {}).items():
-            if re.search(r"windows|self-hosted", str(job.get("runs-on", ""))):
-                continue  # Windows runners default to PowerShell, which has no pipefail problem.
-            job_shell = (job.get("defaults") or {}).get("run", {}).get("shell")
-            for step in job.get("steps") or []:
-                if "run" in step and step.get("shell", job_shell) is None:
-                    errors.append(
-                        f"{path}: job `{job_name}` has `run` steps without an explicit shell. Add "
-                        f"`defaults: run: shell: bash` to the workflow so steps run with `-o pipefail`"
-                    )
-                    break
+    workflow_shell = ((workflow.get("defaults") or {}).get("run") or {}).get("shell")
+    for job_name, job in (workflow.get("jobs") or {}).items():
+        if re.search(r"windows|self-hosted", str(job.get("runs-on", ""))):
+            continue  # Windows runners default to PowerShell, which has no pipefail problem.
+        job_shell = ((job.get("defaults") or {}).get("run") or {}).get("shell", workflow_shell)
+        for step in job.get("steps") or []:
+            if "run" in step and not pipefail_shell(step.get("shell", job_shell)):
+                errors.append(
+                    f"{path}: job `{job_name}` has `run` steps that don't run with `bash -o pipefail`. Add "
+                    f"`defaults: run: shell: bash` to the workflow (and don't override it with another shell)"
+                )
+                break
 
 
 def matches(patterns, file):
@@ -236,10 +240,17 @@ def check_setup_docker_host(path, workflow, errors):
             envs = [job.get("env") or {}] + [s.get("env") or {} for s in gradle_steps]
             in_env = any(re.search(sock, str(env.get("DOCKER_HOST", ""))) for env in envs)
             on_command_line = any(
-                re.search(r"DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b", strip_comments(str(s.get("run", ""))))
+                # the assignment must start a command, not sit inside an argument
+                re.search(
+                    r"(?:^|[;&|(])[ \t]*DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b",
+                    strip_comments(str(s.get("run", ""))),
+                    re.M,
+                )
                 for s in gradle_steps
             )
-            exported = any(exports_docker_host(str(s.get("run", "")), sock) for s in later)
+            # An export only helps Gradle steps that run after it.
+            first_gradle = next((i for i, s in enumerate(later) if step_runs_gradle(s)), len(later))
+            exported = any(exports_docker_host(str(s.get("run", "")), sock) for s in later[:first_gradle])
             if not (in_env or on_command_line or exported):
                 errors.append(
                     f"{path}: job `{job_name}` installs Docker with docker/setup-docker-action but neither sets "
@@ -265,7 +276,7 @@ def labeler_major_version():
         # `@v7`, or a pinned SHA with its version in a comment (`@<sha> # v7.0.1`)
         # Only active steps: a commented-out `uses:` line doesn't count.
         match = re.search(
-            r"^[ \t]*(?:-[ \t]+)?uses:[ \t]*actions/labeler@(?:v(\d+)|[0-9a-f]{40}[ \t]+#[ \t]*v(\d+))",
+            r"(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)uses:[ \t]*actions/labeler@(?:v(\d+)|[0-9a-f]{40}[ \t]+#[ \t]*v(\d+))",
             workflow_file.read_text(encoding="utf-8"),
             re.M,
         )
