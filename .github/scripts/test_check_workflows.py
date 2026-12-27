@@ -37,6 +37,12 @@ class GlobTest(unittest.TestCase):
         self.assertTrue(cw.gh_glob_to_regex("**/*.[a-z]ava").match("core/src/A.java"))
         self.assertFalse(cw.gh_glob_to_regex("[!a-z]*").match("abc"))
         self.assertFalse(cw.gh_glob_to_regex("*.md").match("docs/a.md"))
+        # GitHub Actions filters treat `?` and `+` as quantifiers on the preceding character.
+        self.assertTrue(cw.gh_glob_to_regex("**/*.gradle+", actions=True).match("core/build.gradle"))
+        self.assertTrue(cw.gh_glob_to_regex("**/*.gradle+", actions=True).match("core/build.gradlee"))
+        self.assertTrue(cw.gh_glob_to_regex("*.jav?", actions=True).match("A.jav"))
+        self.assertFalse(cw.gh_glob_to_regex("*.jav?").match("A.jav"))
+        self.assertFalse(cw.gh_glob_to_regex("**/*.gradle+").match("core/build.gradle"))
 
     def test_ordered_negation(self):
         self.assertFalse(cw.matches(["core/**", "!core/src/test/**"], "core/src/test/A.java"))
@@ -80,6 +86,11 @@ class FiltersTest(unittest.TestCase):
             self.assertTrue(errors_of(cw.check_path_filters, "w", wf, FILES), pattern)
         wf = workflow("on: {pull_request: {paths-ignore: ['**/*.md']}}\njobs: {}")
         self.assertFalse(errors_of(cw.check_path_filters, "w", wf, FILES))
+        # Wrapper files of the nested builds and Actions' `+` quantifier.
+        for pattern in ["examples/gradle/**", "**/*.gradle+"]:
+            wf = workflow("on: {pull_request: {paths-ignore: ['%s']}}\njobs: {}" % pattern)
+            files = FILES + ["examples/gradle/wrapper/gradle-wrapper.jar", "core/build.gradle"]
+            self.assertTrue(errors_of(cw.check_path_filters, "w", wf, files), pattern)
 
     def test_paths_only_checked_for_gradle_workflows(self):
         build = "jobs: {b: {steps: [{run: ./gradlew check}]}}"
@@ -162,6 +173,15 @@ class SetupDockerHostTest(unittest.TestCase):
         )
         # Only the Gradle steps' env counts, not a diagnostic step's.
         self.assertTrue(self.check("{run: docker info, env: {DOCKER_HOST: '%s'}}, {run: ./gradlew test}" % self.SOCK))
+        # Every Gradle step needs the socket, not only the first one.
+        two_steps = "{run: ./gradlew test, env: {DOCKER_HOST: '%s'}}, {run: ./gradlew check}" % self.SOCK
+        self.assertEqual(len(self.check(two_steps)), 1)
+        self.assertFalse(
+            self.check(
+                "{run: ./gradlew test, env: {DOCKER_HOST: '%s'}}, {run: 'DOCKER_HOST=%s ./gradlew check'}"
+                % (self.SOCK, self.SOCK)
+            )
+        )
 
 
 class LabelerTest(unittest.TestCase):

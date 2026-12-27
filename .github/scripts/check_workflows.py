@@ -37,7 +37,7 @@ ACTIONS = ROOT / ".github" / "actions"
 KNOWN_BRANCHES = {"main"}
 
 # Files that, when changed, must always trigger the build.
-BUILD_INPUT = re.compile(r"(^|/)src/|\.gradle(\.kts)?$|(^|/)gradle\.properties$|^gradle/|^buildSrc/|(^|/)gradlew(\.bat)?$")
+BUILD_INPUT = re.compile(r"(^|/)src/|\.gradle(\.kts)?$|(^|/)gradle\.properties$|(^|/)gradle/|^buildSrc/|(^|/)gradlew(\.bat)?$")
 
 
 def tracked_files():
@@ -45,12 +45,15 @@ def tracked_files():
     return out.splitlines()
 
 
-def gh_glob_to_regex(pattern):
-    """Translate a GitHub Actions / minimatch glob (without a leading `!`) into a regex.
+def gh_glob_to_regex(pattern, actions=False):
+    """Translate a glob (without a leading `!`) into a regex.
 
-    Supports `**`, `*`, `?` and bracket classes such as `[a-z]` or `[!a-z]`.
+    Supports `**`, `*`, `?` and bracket classes such as `[a-z]` or `[!a-z]`. With `actions=True` it
+    follows GitHub Actions filter patterns, where `?` and `+` mean zero-or-one and one-or-more of
+    the preceding character; otherwise (labeler, minimatch) `?` matches one character and `+` is literal.
     """
     regex = ""
+    last = ""  # the regex of the preceding character, for Actions quantifiers
     i = 0
     while i < len(pattern):
         c = pattern[i]
@@ -62,23 +65,34 @@ def gh_glob_to_regex(pattern):
                 if negate:
                     body = body[1:]
                 body = body.replace("\\", "\\\\").replace("^", "\\^")
-                regex += f"[{'^' if negate else ''}{body}]"
+                last = f"[{'^' if negate else ''}{body}]"
+                regex += last
                 i = end + 1
                 continue
+        if actions and c in "?+" and last:
+            regex += c
+            last = ""
+            i += 1
+            continue
         if pattern.startswith("**/", i):
             regex += "(?:.*/)?"
+            last = ""
             i += 3
             continue
         if pattern.startswith("**", i):
             regex += ".*"
+            last = ""
             i += 2
             continue
         if c == "*":
             regex += "[^/]*"
+            last = ""
         elif c == "?":
-            regex += "[^/]"
+            last = "[^/]"
+            regex += last
         else:
-            regex += re.escape(c)
+            last = re.escape(c)
+            regex += last
         i += 1
     return re.compile(regex + "$")
 
@@ -118,12 +132,12 @@ def check_default_shell(path, workflow, errors):
                 break
 
 
-def matches(patterns, file):
+def matches(patterns, file, actions=False):
     """Ordered match like GitHub's `paths` filter and the labeler: a later `!pattern` excludes again."""
     matched = False
     for pattern in patterns:
         negated = pattern.startswith("!")
-        if gh_glob_to_regex(pattern[1:] if negated else pattern).match(file):
+        if gh_glob_to_regex(pattern[1:] if negated else pattern, actions).match(file):
             matched = not negated
     return matched
 
@@ -212,14 +226,14 @@ def check_path_filters(path, workflow, files, errors):
         if not isinstance(config, dict):
             continue
         for pattern in config.get("paths-ignore") or []:
-            regex = gh_glob_to_regex(pattern)
+            regex = gh_glob_to_regex(pattern, actions=True)
             skipped = [f for f in build_inputs if regex.match(f)]
             if skipped:
                 errors.append(
                     f"{path}: `{event}.paths-ignore: {pattern}` skips CI for build inputs, e.g. {skipped[0]}"
                 )
         if runs_build and "paths" in config:
-            skipped = [f for f in build_inputs if not matches(config["paths"], f)]
+            skipped = [f for f in build_inputs if not matches(config["paths"], f, actions=True)]
             if skipped:
                 errors.append(f"{path}: `{event}.paths` skips this build for build inputs, e.g. {skipped[0]}")
 
@@ -234,30 +248,42 @@ def check_setup_docker_host(path, workflow, errors):
                 continue
             sock = r"\$\{\{\s*steps\.%s\.outputs\.sock\s*\}\}" % re.escape(str(step.get("id")))
             later = steps[index + 1 :]
-            # The socket must reach the Gradle steps as DOCKER_HOST: through the job's env, a Gradle
-            # step's env or command line, or an export to $GITHUB_ENV. Any other mention (e.g. an echo
-            # or a diagnostic step's env) doesn't count.
-            gradle_steps = [s for s in later if step_runs_gradle(s)]
-            envs = [job.get("env") or {}] + [s.get("env") or {} for s in gradle_steps]
-            in_env = any(re.search(sock, str(env.get("DOCKER_HOST", ""))) for env in envs)
-            on_command_line = any(
-                # the assignment must start a command, not sit inside an argument
-                re.search(
-                    r"(?:^|[;&|(])[ \t]*DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b",
-                    strip_comments(str(s.get("run", ""))),
-                    re.M,
-                )
-                for s in gradle_steps
-            )
-            # An export only helps Gradle steps that run after it.
-            first_gradle = next((i for i, s in enumerate(later) if step_runs_gradle(s)), len(later))
-            exported = any(exports_docker_host(str(s.get("run", "")), sock) for s in later[:first_gradle])
-            if not (in_env or on_command_line or exported):
+            # The socket must reach every later Gradle step as DOCKER_HOST: through the job's env, that
+            # step's env or command line, or an export to $GITHUB_ENV in an earlier step. Any other
+            # mention (e.g. an echo or a diagnostic step's env) doesn't count.
+            in_job_env = re.search(sock, str((job.get("env") or {}).get("DOCKER_HOST", "")))
+            exported = False
+            for later_index, later_step in enumerate(later):
+                if step_runs_gradle(later_step) and not (
+                    in_job_env or exported or step_passes_docker_host(later_step, sock)
+                ):
+                    name = later_step.get("name") or f"#{index + later_index + 2}"
+                    errors.append(
+                        f"{path}: job `{job_name}` installs Docker with docker/setup-docker-action but neither "
+                        f"sets `set-host: true` nor passes `steps.<id>.outputs.sock` as DOCKER_HOST to the Gradle "
+                        f"step `{name}`, so its tests silently use the runner's default daemon"
+                    )
+                exported = exported or exports_docker_host(str(later_step.get("run", "")), sock)
+            if not any(step_runs_gradle(s) for s in later) and not (in_job_env or exported):
                 errors.append(
                     f"{path}: job `{job_name}` installs Docker with docker/setup-docker-action but neither sets "
-                    f"`set-host: true` nor passes `steps.<id>.outputs.sock` as DOCKER_HOST, so tests silently "
-                    f"use the runner's default daemon"
+                    f"`set-host: true` nor passes `steps.<id>.outputs.sock` on as DOCKER_HOST, so later steps "
+                    f"silently use the runner's default daemon"
                 )
+
+
+def step_passes_docker_host(step, sock):
+    """Whether a step sets DOCKER_HOST=<socket> in its env or at the start of its Gradle command."""
+    if re.search(sock, str((step.get("env") or {}).get("DOCKER_HOST", ""))):
+        return True
+    # the assignment must start a command, not sit inside an argument
+    return bool(
+        re.search(
+            r"(?:^|[;&|(])[ \t]*DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b",
+            strip_comments(str(step.get("run", ""))),
+            re.M,
+        )
+    )
 
 
 def exports_docker_host(script, sock):
