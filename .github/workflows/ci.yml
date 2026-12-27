@@ -107,6 +107,19 @@ jobs:
             | if length > 0 then . else error("testMatrix produced no core Gradle tasks") end
           ' "$MATRIX_FILE")
           echo "$TASKS"
+          # Every module must be tested. Modules were dropped from this matrix before and nobody
+          # noticed for months (azure, #8668; databend, #10793).
+          MISSING=""
+          for dir in modules/*/; do
+            module="$(basename "$dir")"
+            if ! jq --exit-status --arg task ":testcontainers-$module:check" 'index($task) != null' <<< "$TASKS" > /dev/null; then
+              MISSING="$MISSING $module"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::These modules are not in the CI test matrix:$MISSING"
+            exit 1
+          fi
           printf 'matrix={"gradle_args":%s}\n' "$TASKS" >> "$GITHUB_OUTPUT"
   check:
     needs: [find_gradle_jobs]
