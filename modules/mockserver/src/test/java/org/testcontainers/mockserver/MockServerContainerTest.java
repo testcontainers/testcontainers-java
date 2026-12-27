@@ -29,6 +29,7 @@ class MockServerContainerTest {
         ) {
             mockServer.start();
 
+            // testSimpleExpectation {
             String expectedBody = "Hello World!";
 
             try (MockServerClient client = new MockServerClient(mockServer.getHost(), mockServer.getServerPort())) {
@@ -40,6 +41,7 @@ class MockServerContainerTest {
                     .as("MockServer returns correct result")
                     .isEqualTo(expectedBody);
             }
+            // }
         }
     }
 
