@@ -64,6 +64,7 @@ MODULE_PAGE_ARTIFACTS = {
 CODEINCLUDE_BLOCK = re.compile(r"<!--codeinclude-->(.*?)<!--/codeinclude-->", re.S)
 # The plugin's own snippet pattern, so selectors wrapped onto the next line are seen too.
 SNIPPET = re.compile(RE_SNIPPET)
+SNIPPET_LINK = re.compile(r"\[[^\]]*\]\((?P<filename>[^)]+)\)[^\n]*")
 SELECTOR_KEYS = ("lines", "block", "inside_block")
 REPO_LINK = re.compile(r"https://github\.com/testcontainers/testcontainers-java/(?:tree|blob)/([\w.-]+)/([^)\s>\"'`]*)")
 GRADLE_COORD = re.compile(r"""['"]org\.testcontainers:([A-Za-z0-9_.-]+)(?::[^'"]*)?['"]""")
@@ -98,7 +99,18 @@ def snippet_params(raw):
 
 def check_codeincludes(md_file, text, errors):
     for block in CODEINCLUDE_BLOCK.finditer(text):
-        for snippet in SNIPPET.finditer(block.group(1)):
+        body = block.group(1)
+        # The plugin silently drops entries its pattern can't parse (for example
+        # `lines:1-3,5-6`, whose comma it doesn't accept), so flag every link it skips.
+        parsed = [m.span("filename") for m in SNIPPET.finditer(body)]
+        for link in SNIPPET_LINK.finditer(body):
+            if not any(start <= link.start("filename") < end for start, end in parsed):
+                line = text.count("\n", 0, block.start(1) + link.start()) + 1
+                errors.append(
+                    f"{md_file.relative_to(ROOT)}:{line}: codeinclude entry `{link.group(0).strip()}` can't be "
+                    f"parsed by the codeinclude plugin and would be dropped from the page"
+                )
+        for snippet in SNIPPET.finditer(body):
             path = snippet.group("filename")
             target = (md_file.parent / path).resolve()
             where = f"{md_file.relative_to(ROOT)}: [{snippet.group('title')}]({path})"
@@ -134,7 +146,7 @@ def check_codeincludes(md_file, text, errors):
 
 def check_repo_links(md_file, text, errors):
     for match in REPO_LINK.finditer(text):
-        ref, path = match.group(1), match.group(2).split("#")[0].rstrip("/")
+        ref, path = match.group(1), re.split(r"[#?]", match.group(2))[0].rstrip("/")
         line = text.count("\n", 0, match.start()) + 1
         if ref != "main":
             errors.append(f"{md_file.relative_to(ROOT)}:{line}: link to {match.group(0)} should point to the main branch")
