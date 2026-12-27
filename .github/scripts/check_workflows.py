@@ -147,16 +147,28 @@ def check_branch_filters(path, workflow, errors):
 GRADLE_RUN = re.compile(r"(^|[\s/;&|(])gradlew?\b")
 
 
-def local_action_runs(uses):
-    """The `run` scripts of a local composite action (`uses: ./.github/actions/...`)."""
-    if not str(uses).startswith("./"):
+def local_action_runs(uses, seen=None):
+    """The `run` scripts of a local composite action (`uses: ./.github/actions/...`), including those
+    of the local actions it uses in turn."""
+    uses = str(uses)
+    seen = set() if seen is None else seen
+    if not uses.startswith("./") or uses in seen:
         return []
+    seen.add(uses)
     for name in ("action.yml", "action.yaml"):
-        action_file = ROOT / str(uses)[2:] / name
+        action_file = ROOT / uses[2:] / name
         if action_file.is_file():
             steps = ((load_yaml(action_file) or {}).get("runs") or {}).get("steps") or []
-            return [str(step.get("run", "")) for step in steps]
+            scripts = []
+            for step in steps:
+                scripts.append(str(step.get("run", "")))
+                scripts.extend(local_action_runs(step.get("uses", ""), seen))
+            return scripts
     return []
+
+
+def strip_comments(script):
+    return "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in script.splitlines())
 
 
 def step_runs_gradle(step):
@@ -206,7 +218,7 @@ def check_setup_docker_host(path, workflow, errors):
             envs = [job.get("env") or {}] + [s.get("env") or {} for s in gradle_steps]
             in_env = any(re.search(sock, str(env.get("DOCKER_HOST", ""))) for env in envs)
             on_command_line = any(
-                re.search(r"DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b", str(s.get("run", "")))
+                re.search(r"DOCKER_HOST=[\"']?" + sock + r"[\"']?\s+\S*gradlew?\b", strip_comments(str(s.get("run", ""))))
                 for s in gradle_steps
             )
             exported = any(exports_docker_host(str(s.get("run", "")), sock) for s in later)
@@ -220,8 +232,7 @@ def check_setup_docker_host(path, workflow, errors):
 
 def exports_docker_host(script, sock):
     """Whether a shell script writes DOCKER_HOST=<socket> to $GITHUB_ENV (echo or printf)."""
-    for line in script.splitlines():
-        line = re.sub(r"(^|\s)#.*$", "", line)  # drop shell comments
+    for line in strip_comments(script).splitlines():
         if not re.search(r">>\s*[\"']?\$\{?GITHUB_ENV\b", line):
             continue
         if re.search(r"DOCKER_HOST=[\"']?" + sock, line):
@@ -233,9 +244,12 @@ def exports_docker_host(script, sock):
 
 def labeler_major_version():
     for workflow_file in WORKFLOWS.glob("*.y*ml"):
-        match = re.search(r"uses:\s*actions/labeler@v(\d+)", workflow_file.read_text(encoding="utf-8"))
+        # `@v7`, or a pinned SHA with its version in a comment (`@<sha> # v7.0.1`)
+        match = re.search(
+            r"uses:\s*actions/labeler@(?:v(\d+)|[0-9a-f]{40}\s+#\s*v(\d+))", workflow_file.read_text(encoding="utf-8")
+        )
         if match:
-            return int(match.group(1))
+            return int(match.group(1) or match.group(2))
     return None
 
 

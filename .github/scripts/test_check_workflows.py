@@ -1,6 +1,7 @@
 """Tests for check_workflows.py. Run: python3 .github/scripts/test_check_workflows.py"""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -74,6 +75,35 @@ class FiltersTest(unittest.TestCase):
         self.assertFalse(errors_of(cw.check_path_filters, "w", workflow(everything + build), FILES))
 
 
+class LocalActionTest(unittest.TestCase):
+    """Gradle runs are found through local composite actions, also nested ones and cycles."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved_root = cw.ROOT
+        cw.ROOT = Path(self.tmp.name)
+
+    def tearDown(self):
+        cw.ROOT = self.saved_root
+        self.tmp.cleanup()
+
+    def action(self, name, steps):
+        directory = cw.ROOT / ".github" / "actions" / name
+        directory.mkdir(parents=True)
+        (directory / "action.yml").write_text("runs: {using: composite, steps: %s}" % steps, encoding="utf-8")
+
+    def test_nested_and_cyclic_actions(self):
+        self.action("a", "[{uses: ./.github/actions/b}]")
+        self.action("b", "[{run: ./gradlew test}]")
+        self.action("c", "[{uses: ./.github/actions/d}]")
+        self.action("d", "[{uses: ./.github/actions/c}, {run: echo hi}]")
+        paths = "on: {pull_request: {paths: ['core/**']}}\n"
+        nested = workflow(paths + "jobs: {b: {steps: [{uses: ./.github/actions/a}]}}")
+        self.assertTrue(errors_of(cw.check_path_filters, "w", nested, FILES))
+        cyclic = workflow(paths + "jobs: {b: {steps: [{uses: ./.github/actions/c}]}}")
+        self.assertFalse(errors_of(cw.check_path_filters, "w", cyclic, FILES))
+
+
 class SetupDockerHostTest(unittest.TestCase):
     SETUP = "{uses: docker/setup-docker-action@v4, id: d}"
     SOCK = "${{ steps.d.outputs.sock }}"
@@ -105,6 +135,7 @@ class SetupDockerHostTest(unittest.TestCase):
         self.assertTrue(self.check("{run: ./gradlew test, env: {DOCKER_HOTS: '%s'}}" % self.SOCK))
         self.assertTrue(self.check("{run: 'echo %s'}" % self.SOCK))
         self.assertTrue(self.check("{run: 'echo \"DOCKER_HOST=%s\" # GITHUB_ENV'}" % self.SOCK))
+        self.assertTrue(self.check("{run: \"# DOCKER_HOST=%s ./gradlew test\\n./gradlew test\"}" % self.SOCK))
         # Only the Gradle steps' env counts, not a diagnostic step's.
         self.assertTrue(self.check("{run: docker info, env: {DOCKER_HOST: '%s'}}, {run: ./gradlew test}" % self.SOCK))
 
@@ -125,6 +156,22 @@ class LabelerTest(unittest.TestCase):
         self.assertTrue(self.globs("l", [{"changed-files": [{"any-globs-to-any-file": "a/**"}]}])[1])  # typo
         self.assertTrue(self.globs("l", {"changed-files": [{"any-glob-to-any-file": "a/**"}]})[1])  # not a list
         self.assertTrue(self.globs("l", [{"changed-files": [{"any-glob-to-any-file": "a"}]}], v5=False)[1])
+
+
+class LabelerVersionTest(unittest.TestCase):
+    def test_tag_and_pinned_sha(self):
+        saved = cw.WORKFLOWS
+        with tempfile.TemporaryDirectory() as tmp:
+            cw.WORKFLOWS = Path(tmp)
+            try:
+                for uses, version in [
+                    ("actions/labeler@v6", 6),
+                    ("actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v5.0.0", 5),
+                ]:
+                    (Path(tmp) / "labeler.yml").write_text("steps:\n  - uses: %s\n" % uses, encoding="utf-8")
+                    self.assertEqual(cw.labeler_major_version(), version)
+            finally:
+                cw.WORKFLOWS = saved
 
 
 if __name__ == "__main__":
