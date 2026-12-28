@@ -55,7 +55,7 @@ jobs:
       - name: Notify to Slack on failures
         if: failure()
         id: slack
-        uses: slackapi/slack-github-action@v4.0.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook: ${{ secrets.SLACK_DOCKER_LATEST_WEBHOOK }}
           webhook-type: webhook-trigger
