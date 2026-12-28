@@ -33,21 +33,25 @@ class JdbcDatabaseContainerTest {
     @Test
     void testQueryIsRetriedIfReadingItsResultsFails() {
         // Some databases (e.g. Trino) accept the test query but only fail once its results are fetched
-        FailingResultSetJdbcDatabaseContainerStub jdbcContainer = new FailingResultSetJdbcDatabaseContainerStub();
-        jdbcContainer.withStartupTimeoutSeconds(5);
+        try (
+            FailingResultSetJdbcDatabaseContainerStub jdbcContainer = new FailingResultSetJdbcDatabaseContainerStub()
+        ) {
+            jdbcContainer.withStartupTimeoutSeconds(5);
 
-        jdbcContainer.waitUntilContainerStarted();
+            jdbcContainer.waitUntilContainerStarted();
 
-        assertThat(jdbcContainer.connectionAttempts).hasValue(2);
+            assertThat(jdbcContainer.connectionAttempts).hasValue(2);
+        }
     }
 
     @Test
     void testQueryTimeoutUsesRemainingStartupTime() throws SQLException {
         Statement statement = mock(Statement.class);
         when(statement.execute("SELECT 1")).thenReturn(true);
-        JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement).withStartupTimeoutSeconds(2);
 
-        jdbcContainer.waitUntilContainerStarted();
+        try (JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement).withStartupTimeoutSeconds(2)) {
+            jdbcContainer.waitUntilContainerStarted();
+        }
 
         verify(statement).setQueryTimeout(1);
     }
@@ -58,7 +62,9 @@ class JdbcDatabaseContainerTest {
         doThrow(new SQLFeatureNotSupportedException()).when(statement).setQueryTimeout(anyInt());
         when(statement.execute("SELECT 1")).thenReturn(true);
 
-        containerWithStatement(statement).waitUntilContainerStarted();
+        try (JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement)) {
+            jdbcContainer.waitUntilContainerStarted();
+        }
 
         verify(statement).execute("SELECT 1");
     }
@@ -69,16 +75,19 @@ class JdbcDatabaseContainerTest {
         when(statement.execute("SELECT 1")).thenReturn(true);
         ResultSet resultSet = mock(ResultSet.class);
         when(statement.getResultSet()).thenReturn(resultSet);
-        when(resultSet.next())
-            .thenAnswer(invocation -> {
-                Thread.sleep(1100);
-                return false;
-            });
-        JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement).withStartupTimeoutSeconds(1);
 
-        assertThatExceptionOfType(IllegalStateException.class)
-            .isThrownBy(jdbcContainer::waitUntilContainerStarted)
-            .withCauseInstanceOf(SQLTimeoutException.class);
+        try (JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement)) {
+            when(resultSet.next())
+                .thenAnswer(invocation -> {
+                    // Expire the startup timeout while the results are being read
+                    jdbcContainer.withStartupTimeoutSeconds(0);
+                    return false;
+                });
+
+            assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(jdbcContainer::waitUntilContainerStarted)
+                .withCauseInstanceOf(SQLTimeoutException.class);
+        }
 
         verify(resultSet).close();
         verify(statement).close();
@@ -90,17 +99,20 @@ class JdbcDatabaseContainerTest {
         when(statement.execute("SELECT 1")).thenReturn(true);
         ResultSet resultSet = mock(ResultSet.class);
         when(statement.getResultSet()).thenReturn(resultSet);
-        when(resultSet.next())
-            .thenAnswer(invocation -> {
-                Thread.sleep(1100);
-                return true;
-            })
-            .thenReturn(false);
-        JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement).withStartupTimeoutSeconds(1);
 
-        assertThatExceptionOfType(IllegalStateException.class)
-            .isThrownBy(jdbcContainer::waitUntilContainerStarted)
-            .withCauseInstanceOf(SQLTimeoutException.class);
+        try (JdbcDatabaseContainer<?> jdbcContainer = containerWithStatement(statement)) {
+            when(resultSet.next())
+                .thenAnswer(invocation -> {
+                    // Expire the startup timeout while the results are being read
+                    jdbcContainer.withStartupTimeoutSeconds(0);
+                    return true;
+                })
+                .thenReturn(false);
+
+            assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(jdbcContainer::waitUntilContainerStarted)
+                .withCauseInstanceOf(SQLTimeoutException.class);
+        }
 
         verify(resultSet).next();
         verify(resultSet).close();
@@ -110,7 +122,7 @@ class JdbcDatabaseContainerTest {
     private JdbcDatabaseContainer<?> containerWithStatement(Statement statement) throws SQLException {
         Connection connection = mock(Connection.class);
         when(connection.createStatement()).thenReturn(statement);
-        return new JdbcDatabaseContainerStub("mysql:latest") {
+        return new JdbcDatabaseContainerStub("mysql:8.0.36") {
             @Override
             protected String getTestQueryString() {
                 return "SELECT 1";
@@ -128,7 +140,7 @@ class JdbcDatabaseContainerTest {
         private final AtomicInteger connectionAttempts = new AtomicInteger();
 
         FailingResultSetJdbcDatabaseContainerStub() {
-            super("mysql:latest");
+            super("mysql:8.0.36");
         }
 
         @Override
