@@ -66,7 +66,9 @@ class GenericContainerTest {
                         .withMemoryReservation(0L)
                         .withKernelMemory(16 * FileUtils.ONE_MB);
                 })
-                .withCommand("sh", "-c", "A='0123456789'; for i in $(seq 0 32); do A=$A$A; done; sleep 10m")
+                // Run out of memory in a subshell, so that PID 1 outlives the OOM kill. If PID 1 itself is killed, the
+                // container's cgroup can go away before the OOM event is recorded, and OOMKilled stays false.
+                .withCommand("sh", "-c", "(A='0123456789'; for i in $(seq 0 32); do A=$A$A; done); sleep 1; exit 1")
         ) {
             assertThatThrownBy(container::start)
                 .hasStackTraceContaining("Wait strategy failed. Container crashed with out-of-memory (OOMKilled)")
