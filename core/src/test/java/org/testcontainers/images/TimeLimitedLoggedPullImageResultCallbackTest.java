@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class TimeLimitedLoggedPullImageResultCallbackTest {
@@ -32,7 +33,7 @@ class TimeLimitedLoggedPullImageResultCallbackTest {
         callback.onStart(() -> streamClosed.set(true));
 
         assertThatThrownBy(callback::awaitCompletion).isInstanceOf(InterruptedException.class);
-        assertThat(streamClosed).isTrue();
+        await().untilTrue(streamClosed);
     }
 
     @Test
@@ -42,7 +43,7 @@ class TimeLimitedLoggedPullImageResultCallbackTest {
 
         callback.onStart(() -> streamClosed.set(true));
 
-        assertThat(streamClosed).isTrue();
+        await().untilTrue(streamClosed);
     }
 
     @Test
