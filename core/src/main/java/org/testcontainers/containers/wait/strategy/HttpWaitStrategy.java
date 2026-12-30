@@ -335,6 +335,10 @@ public class HttpWaitStrategy extends AbstractWaitStrategy {
             expected = "status code matching the predicate";
         } else {
             expected = statusCodes + " or status code matching the predicate";
+            if (responsePredicate != null) {
+                // the response predicate applies to both alternatives
+                expected = "(" + expected + ")";
+            }
         }
         return responsePredicate == null ? expected : expected + " and response body matching the predicate";
     }

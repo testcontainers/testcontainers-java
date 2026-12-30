@@ -231,6 +231,27 @@ class HttpWaitStrategyTest extends AbstractWaitStrategyTest<HttpWaitStrategy> {
     }
 
     /**
+     * Expects that the timeout message groups the status alternatives, as the response predicate applies to both.
+     */
+    @Test
+    void testTimeoutMessageWithStatusCodesAndBothPredicates() {
+        try (
+            GenericContainer<?> container = startContainerWithCommand(
+                createShellCommand("200 OK", GOOD_RESPONSE_BODY),
+                createHttpWaitStrategy(ready)
+                    .forStatusCode(300)
+                    .forStatusCodeMatching(it -> it == 201)
+                    .forResponsePredicate(it -> it.equals("Other"))
+            )
+        ) {
+            assertThat(catchThrowable(container::start))
+                .hasStackTraceContaining(
+                    "should return HTTP ([300] or status code matching the predicate) and response body matching the predicate)"
+                );
+        }
+    }
+
+    /**
      * Expects the WaitStrategy probing the right port.
      */
     @Test
