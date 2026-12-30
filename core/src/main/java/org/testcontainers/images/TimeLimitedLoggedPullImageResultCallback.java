@@ -2,10 +2,6 @@ package org.testcontainers.images;
 
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.model.PullResponseItem;
-import org.slf4j.Logger;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.utility.TestcontainersConfiguration;
-
 import java.io.Closeable;
 import java.io.IOException;
 import java.time.Duration;
@@ -16,6 +12,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.utility.TestcontainersConfiguration;
 
 /**
  * {@link PullImageResultCallback} with improved logging of pull progress and a 'watchdog' which will abort the pull
@@ -41,28 +40,46 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
 
     private final Logger logger;
 
+    private final Duration pauseTolerance;
+
     // A future which, if it ever fires, will kill the pull
     private ScheduledFuture<?> nextCheckForProgress;
+
+    // Set once nobody waits for the pull any more; the watchdog must not be armed after that
+    private boolean finished;
 
     // All threads that are 'awaiting' this pull
     private final Set<Thread> waitingThreads = new HashSet<>();
 
     public TimeLimitedLoggedPullImageResultCallback(Logger logger) {
+        this(logger, PULL_PAUSE_TOLERANCE);
+    }
+
+    TimeLimitedLoggedPullImageResultCallback(Logger logger, Duration pauseTolerance) {
         super(logger);
         this.logger = logger;
+        this.pauseTolerance = pauseTolerance;
     }
 
     @Override
     public TimeLimitedLoggedPullImageResultCallback awaitCompletion() throws InterruptedException {
-        waitingThreads.add(Thread.currentThread());
-        super.awaitCompletion();
-        return this;
+        startWaiting();
+        try {
+            super.awaitCompletion();
+            return this;
+        } finally {
+            resetProgressWatchdog(true);
+        }
     }
 
     @Override
     public boolean awaitCompletion(long timeout, TimeUnit timeUnit) throws InterruptedException {
-        waitingThreads.add(Thread.currentThread());
-        return super.awaitCompletion(timeout, timeUnit);
+        startWaiting();
+        try {
+            return super.awaitCompletion(timeout, timeUnit);
+        } finally {
+            resetProgressWatchdog(true);
+        }
     }
 
     @Override
@@ -77,6 +94,10 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
     public void onStart(Closeable stream) {
         resetProgressWatchdog(false);
         super.onStart(stream);
+        if (isFinished()) {
+            // Docker answered only after the pull had been aborted
+            closeQuietly();
+        }
     }
 
     @Override
@@ -92,32 +113,51 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
     }
 
     /*
-     * This method schedules a future task which will interrupt the waiting waiting threads if ever fired.
-     * Every time this method is called (from onStart or onNext), the task is cancelled and recreated 30s in the future,
-     * ensuring that it will only fire if the method stops being called regularly (e.g. if the pull has hung).
+     * Docker sends no response at all until the registry has answered, so onStart may never be called.
+     * The watchdog therefore has to be running as soon as a thread waits for the pull.
      */
-    private void resetProgressWatchdog(boolean isFinished) {
+    private synchronized void startWaiting() {
+        waitingThreads.add(Thread.currentThread());
+        if (nextCheckForProgress == null) {
+            resetProgressWatchdog(false);
+        }
+    }
+
+    private synchronized boolean isFinished() {
+        return finished;
+    }
+
+    /*
+     * This method schedules a future task which will interrupt the waiting waiting threads if ever fired.
+     * Every time this method is called (from startWaiting, onStart or onNext), the task is cancelled and recreated 30s in
+     * the future, ensuring that it will only fire if the method stops being called regularly (e.g. if the pull has hung).
+     */
+    private synchronized void resetProgressWatchdog(boolean isFinished) {
+        finished |= isFinished;
         if (nextCheckForProgress != null && !nextCheckForProgress.isCancelled()) {
             nextCheckForProgress.cancel(false);
         }
-        if (!isFinished) {
+        if (!finished) {
             nextCheckForProgress =
-                PROGRESS_WATCHDOG_EXECUTOR.schedule(
-                    this::abortPull,
-                    PULL_PAUSE_TOLERANCE.getSeconds(),
-                    TimeUnit.SECONDS
-                );
+                PROGRESS_WATCHDOG_EXECUTOR.schedule(this::abortPull, pauseTolerance.toMillis(), TimeUnit.MILLISECONDS);
         }
     }
 
     private void abortPull() {
-        logger.error(
-            "Docker image pull has not made progress in {}s - aborting pull",
-            PULL_PAUSE_TOLERANCE.getSeconds()
-        );
-        // Interrupt any threads that are waiting, before closing streams, because the stream can take
-        //  an indeterminate amount of time to close
-        waitingThreads.forEach(Thread::interrupt);
+        synchronized (this) {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            logger.error("Docker image pull has not made progress in {}s - aborting pull", pauseTolerance.getSeconds());
+            // Interrupt any threads that are waiting, before closing streams, because the stream can take
+            //  an indeterminate amount of time to close
+            waitingThreads.forEach(Thread::interrupt);
+        }
+        closeQuietly();
+    }
+
+    private void closeQuietly() {
         try {
             close();
         } catch (IOException ignored) {
