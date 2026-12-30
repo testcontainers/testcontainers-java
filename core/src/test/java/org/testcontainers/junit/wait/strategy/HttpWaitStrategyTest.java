@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * Tests for {@link HttpWaitStrategy}.
@@ -179,6 +180,75 @@ class HttpWaitStrategyTest extends AbstractWaitStrategyTest<HttpWaitStrategy> {
     @Test
     void testWaitUntilReadyWithTimeoutAndBadResponseBody() {
         waitUntilReadyAndTimeout(createShellCommand("200 OK", "Bad Response"));
+    }
+
+    /**
+     * Expects that the timeout message does not claim to wait for HTTP 200 when only a status code predicate is set.
+     */
+    @Test
+    void testTimeoutMessageWithStatusCodePredicate() {
+        try (
+            GenericContainer<?> container = startContainerWithCommand(
+                createShellCommand("200 OK", GOOD_RESPONSE_BODY),
+                createHttpWaitStrategy(ready).forStatusCodeMatching(it -> it == 201)
+            )
+        ) {
+            assertThat(catchThrowable(container::start))
+                .hasStackTraceContaining("should return HTTP status code matching the predicate)");
+        }
+    }
+
+    /**
+     * Expects that the timeout message mentions both the status codes and the status code predicate.
+     */
+    @Test
+    void testTimeoutMessageWithStatusCodesAndPredicate() {
+        try (
+            GenericContainer<?> container = startContainerWithCommand(
+                createShellCommand("200 OK", GOOD_RESPONSE_BODY),
+                createHttpWaitStrategy(ready).forStatusCode(300).forStatusCodeMatching(it -> it == 201)
+            )
+        ) {
+            assertThat(catchThrowable(container::start))
+                .hasStackTraceContaining("should return HTTP [300] or status code matching the predicate)");
+        }
+    }
+
+    /**
+     * Expects that the timeout message mentions the response predicate, as the status code was the expected one.
+     */
+    @Test
+    void testTimeoutMessageWithResponsePredicate() {
+        try (
+            GenericContainer<?> container = startContainerWithCommand(
+                createShellCommand("200 OK", GOOD_RESPONSE_BODY),
+                createHttpWaitStrategy(ready).forResponsePredicate(it -> it.equals("Other"))
+            )
+        ) {
+            assertThat(catchThrowable(container::start))
+                .hasStackTraceContaining("should return HTTP 200 and response body matching the predicate)");
+        }
+    }
+
+    /**
+     * Expects that the timeout message groups the status alternatives, as the response predicate applies to both.
+     */
+    @Test
+    void testTimeoutMessageWithStatusCodesAndBothPredicates() {
+        try (
+            GenericContainer<?> container = startContainerWithCommand(
+                createShellCommand("200 OK", GOOD_RESPONSE_BODY),
+                createHttpWaitStrategy(ready)
+                    .forStatusCode(300)
+                    .forStatusCodeMatching(it -> it == 201)
+                    .forResponsePredicate(it -> it.equals("Other"))
+            )
+        ) {
+            assertThat(catchThrowable(container::start))
+                .hasStackTraceContaining(
+                    "should return HTTP ([300] or status code matching the predicate) and response body matching the predicate)"
+                );
+        }
     }
 
     /**

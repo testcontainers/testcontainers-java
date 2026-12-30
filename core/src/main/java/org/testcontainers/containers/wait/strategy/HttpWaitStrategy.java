@@ -320,11 +320,27 @@ public class HttpWaitStrategy extends AbstractWaitStrategy {
                 String.format(
                     "Timed out waiting for URL to be accessible (%s should return HTTP %s)",
                     uri,
-                    statusCodes.isEmpty() ? HttpURLConnection.HTTP_OK : statusCodes
+                    describeExpectedResponse()
                 ),
                 e
             );
         }
+    }
+
+    private String describeExpectedResponse() {
+        String expected;
+        if (statusCodePredicate == null) {
+            expected = String.valueOf(statusCodes.isEmpty() ? HttpURLConnection.HTTP_OK : statusCodes);
+        } else if (statusCodes.isEmpty()) {
+            expected = "status code matching the predicate";
+        } else {
+            expected = statusCodes + " or status code matching the predicate";
+            if (responsePredicate != null) {
+                // the response predicate applies to both alternatives
+                expected = "(" + expected + ")";
+            }
+        }
+        return responsePredicate == null ? expected : expected + " and response body matching the predicate";
     }
 
     private HttpURLConnection openConnection(final String uri) throws IOException, MalformedURLException {
