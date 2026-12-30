@@ -46,7 +46,7 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
     // A future which, if it ever fires, will kill the pull
     private ScheduledFuture<?> nextCheckForProgress;
 
-    // Set once nobody waits for the pull any more; the watchdog must not be armed after that
+    // Set once the pull has completed, failed or been aborted; the watchdog must not be armed after that
     private boolean finished;
 
     // All threads that are 'awaiting' this pull
@@ -69,7 +69,7 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
             super.awaitCompletion();
             return this;
         } finally {
-            resetProgressWatchdog(true);
+            stopWaiting();
         }
     }
 
@@ -79,7 +79,7 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
         try {
             return super.awaitCompletion(timeout, timeUnit);
         } finally {
-            resetProgressWatchdog(true);
+            stopWaiting();
         }
     }
 
@@ -122,6 +122,10 @@ public class TimeLimitedLoggedPullImageResultCallback extends LoggedPullImageRes
         if (nextCheckForProgress == null) {
             resetProgressWatchdog(false);
         }
+    }
+
+    private synchronized void stopWaiting() {
+        waitingThreads.remove(Thread.currentThread());
     }
 
     private synchronized boolean isFinished() {
