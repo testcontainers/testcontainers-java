@@ -2,8 +2,11 @@ package org.testcontainers.utility;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
@@ -215,6 +218,46 @@ class TestcontainersConfigurationTest {
         userProperties.remove("testcontainers.reuse.enable");
         environment.put("TESTCONTAINERS_REUSE_ENABLE", "true");
         assertThat(newConfig().environmentSupportsReuse()).as("reuse enabled via env var").isTrue();
+    }
+
+    @Test
+    void shouldNotDisableImageFromDockerfileLayerCachingByDefault() {
+        assertThat(newConfig().isImageFromDockerfileNoCache()).isFalse();
+    }
+
+    @Test
+    void shouldDisableImageFromDockerfileLayerCachingWithUserProperty() {
+        userProperties.setProperty("imagefromdockerfile.nocache", "true");
+        assertThat(newConfig().isImageFromDockerfileNoCache()).isTrue();
+    }
+
+    @Test
+    void shouldDisableImageFromDockerfileLayerCachingWithClasspathProperty() {
+        classpathProperties.setProperty("imagefromdockerfile.nocache", "true");
+        assertThat(newConfig().isImageFromDockerfileNoCache()).isTrue();
+    }
+
+    @Test
+    void shouldDisableImageFromDockerfileLayerCachingWithEnvironmentVariable() {
+        environment.put("TESTCONTAINERS_IMAGEFROMDOCKERFILE_NOCACHE", "true");
+        assertThat(newConfig().isImageFromDockerfileNoCache()).isTrue();
+    }
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void shouldReadEnvironmentVariablesWithTurkishDefaultLocale() {
+        Locale originalLocale = Locale.getDefault();
+        Locale originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            environment.put("TESTCONTAINERS_IMAGEFROMDOCKERFILE_NOCACHE", "true");
+            assertThat(newConfig().isImageFromDockerfileNoCache()).isTrue();
+        } finally {
+            Locale.setDefault(originalLocale);
+            Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale);
+            Locale.setDefault(Locale.Category.FORMAT, originalFormatLocale);
+        }
     }
 
     @Test
