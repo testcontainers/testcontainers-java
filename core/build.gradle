@@ -56,8 +56,8 @@ tasks.japicmp {
 
 configurations.all {
     resolutionStrategy {
-        force 'com.fasterxml.jackson.core:jackson-core:2.18.12'
-        force 'com.fasterxml.jackson.core:jackson-databind:2.18.12'
+        force 'com.fasterxml.jackson.core:jackson-core:2.21.7'
+        force 'com.fasterxml.jackson.core:jackson-databind:2.21.7'
         force 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.18.12'
         // docker-java-core still pulls in Bouncy Castle 1.82. Remove these forces once a docker-java release ships 1.86 or newer (docker-java/docker-java#2696).
         force 'org.bouncycastle:bcprov-jdk18on:1.86'
@@ -111,7 +111,7 @@ dependencies {
     }
     testImplementation 'org.apache.httpcomponents:httpclient:4.5.14'
     testImplementation 'redis.clients:jedis:7.4.1'
-    testImplementation 'com.rabbitmq:amqp-client:5.35.0'
+    testImplementation 'com.rabbitmq:amqp-client:5.36.0'
     testImplementation 'org.mongodb:mongo-java-driver:3.12.14'
 
     testImplementation ('org.mockito:mockito-core:4.11.0') {
@@ -129,6 +129,9 @@ dependencies {
     jarFileTestImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
     jarFileTestImplementation 'org.assertj:assertj-core:3.27.7'
     jarFileTestImplementation 'org.ow2.asm:asm-debug-all:5.2'
+    constraints {
+      implementation 'ch.qos.logback:logback-core:1.5.34'
+    }
 }
 
 tasks.generatePomFileForMavenJavaPublication.finalizedBy(

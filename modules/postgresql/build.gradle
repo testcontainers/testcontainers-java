@@ -13,4 +13,16 @@ dependencies {
     testRuntimeOnly 'io.r2dbc:r2dbc-postgresql:0.8.13.RELEASE'
 
     compileOnly 'org.jetbrains:annotations:26.1.0'
+    constraints {
+      implementation 'com.fasterxml.jackson.core:jackson-databind:2.21.7'
+      implementation 'com.fasterxml.jackson.core:jackson-core:2.21.7'
+      implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+      implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
+      implementation 'io.netty:netty-codec-http:4.1.137.Final'
+      implementation 'io.netty:netty-codec:4.1.137.Final'
+      implementation 'io.netty:netty-handler:4.1.137.Final'
+      implementation 'io.netty:netty-codec-http2:4.1.137.Final'
+      implementation 'io.netty:netty-handler-proxy:4.1.137.Final'
+      implementation 'ch.qos.logback:logback-core:1.5.34'
+    }
 }
