@@ -8,4 +8,15 @@ dependencies {
 
     testImplementation 'io.fabric8:kubernetes-client:7.8.0'
     testImplementation 'io.kubernetes:client-java:25.0.0-legacy'
+    implementation platform('io.netty:netty-bom:4.1.137.Final')
+    constraints {
+      implementation 'org.assertj:assertj-core:3.27.7'
+      implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+      implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
+      implementation 'net.minidev:json-smart:2.4.9'
+      implementation 'com.fasterxml.jackson.core:jackson-databind:2.21.7'
+      implementation 'com.fasterxml.jackson.core:jackson-core:2.21.7'
+      implementation 'ch.qos.logback:logback-core:1.5.34'
+      implementation 'com.nimbusds:nimbus-jose-jwt:9.37.2'
+    }
 }

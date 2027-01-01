@@ -5,4 +5,15 @@ dependencies {
 
     testImplementation 'com.scylladb:java-driver-core:4.19.0.8'
     testImplementation 'software.amazon.awssdk:dynamodb:2.46.20'
+    implementation platform('io.netty:netty-bom:4.1.137.Final')
+    constraints {
+      implementation 'org.assertj:assertj-core:3.27.7'
+      implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+      implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
+      implementation 'org.apache.httpcomponents.client5:httpclient5:5.6.4'
+      implementation 'org.apache.httpcomponents.core5:httpcore5-h2:5.4.3'
+      implementation 'com.fasterxml.jackson.core:jackson-databind:2.21.7'
+      implementation 'com.fasterxml.jackson.core:jackson-core:2.21.7'
+      implementation 'ch.qos.logback:logback-core:1.5.34'
+    }
 }

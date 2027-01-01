@@ -5,4 +5,18 @@ dependencies {
 
     testImplementation 'org.mock-server:mockserver-client-java:5.15.0'
     testImplementation 'io.rest-assured:rest-assured:5.5.7'
+    implementation platform('io.netty:netty-bom:4.1.137.Final')
+    constraints {
+      implementation 'org.assertj:assertj-core:3.27.7'
+      implementation 'commons-beanutils:commons-beanutils:1.11.0'
+      implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+      implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
+      implementation 'net.minidev:json-smart:2.4.9'
+      implementation 'com.fasterxml.jackson.core:jackson-databind:2.21.7'
+      implementation 'com.fasterxml.jackson.core:jackson-core:2.21.7'
+      implementation 'com.nimbusds:nimbus-jose-jwt:9.37.2'
+      implementation 'ch.qos.logback:logback-core:1.5.34'
+      implementation 'org.xmlunit:xmlunit-core:2.10.0'
+      implementation 'org.mozilla:rhino:1.7.14.1'
+    }
 }
