@@ -56,9 +56,8 @@ tasks.japicmp {
 
 configurations.all {
     resolutionStrategy {
-        force 'com.fasterxml.jackson.core:jackson-core:2.21.7'
-        force 'com.fasterxml.jackson.core:jackson-databind:2.21.7'
-        force 'com.fasterxml.jackson.core:jackson-annotations:2.21'
+        force 'com.fasterxml.jackson.core:jackson-core:2.18.12'
+        force 'com.fasterxml.jackson.core:jackson-databind:2.18.12'
         force 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.18.12'
         // docker-java-core still pulls in Bouncy Castle 1.82. Remove these forces once a docker-java release ships 1.86 or newer (docker-java/docker-java#2696).
         force 'org.bouncycastle:bcprov-jdk18on:1.86'
@@ -69,7 +68,6 @@ configurations.all {
 
 dependencies {
     api 'org.slf4j:slf4j-api:1.7.36'
-    api 'com.fasterxml.jackson.core:jackson-annotations:2.21'
     compileOnly 'org.jetbrains:annotations:26.1.0'
     testCompileOnly 'org.jetbrains:annotations:26.1.0'
     api 'org.apache.commons:commons-compress:1.28.0'
@@ -139,7 +137,6 @@ dependencies {
 tasks.generatePomFileForMavenJavaPublication.finalizedBy(
     tasks.register('checkPOMdependencies', org.testcontainers.build.ComparePOMWithLatestReleasedTask) {
         ignore = [
-            'com.fasterxml.jackson.core:jackson-annotations',
         ]
     }
 )
