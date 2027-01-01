@@ -6,6 +6,20 @@ sourceSets {
     jarFileTest
 }
 
+configurations {
+    // Minimal classpath needed to run the shaded Docker client classes from an isolated classloader.
+    shadedJacksonProbe {
+        canBeConsumed = false
+    }
+    // jackson-annotations versions a consumer can end up with even though they are older than the shaded Jackson line.
+    shadedJacksonAnnotations2186 {
+        canBeConsumed = false
+    }
+    shadedJacksonAnnotations220 {
+        canBeConsumed = false
+    }
+}
+
 test.maxParallelForks = 4
 
 idea.module.testSourceDirs += sourceSets.jarFileTest.allSource.srcDirs
@@ -35,7 +49,18 @@ task jarFileTest(type: Test) {
     classpath = sourceSets.jarFileTest.runtimeClasspath
 
     inputs.files(shadowJar).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        configurations.shadedJacksonProbe,
+        configurations.shadedJacksonAnnotations2186,
+        configurations.shadedJacksonAnnotations220
+    )
     systemProperty("jarFile", project.projectDir.toPath().relativize(shadowJar.outputs.files.singleFile.toPath()).toString())
+
+    doFirst {
+        systemProperty("shadedJacksonProbeClasspath", configurations.shadedJacksonProbe.asPath)
+        systemProperty("shadedJacksonAnnotations2186", configurations.shadedJacksonAnnotations2186.singleFile.absolutePath)
+        systemProperty("shadedJacksonAnnotations220", configurations.shadedJacksonAnnotations220.singleFile.absolutePath)
+    }
 
     dependsOn(shadowJar)
 }
@@ -129,6 +154,15 @@ dependencies {
     jarFileTestImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
     jarFileTestImplementation 'org.assertj:assertj-core:3.27.7'
     jarFileTestImplementation 'org.ow2.asm:asm-debug-all:5.2'
+
+    shadedJacksonProbe platform('com.github.docker-java:docker-java-bom:3.7.1')
+    shadedJacksonProbe('com.github.docker-java:docker-java-api') {
+        exclude group: 'com.fasterxml.jackson.core', module: 'jackson-annotations'
+    }
+    shadedJacksonProbe 'com.github.docker-java:docker-java-transport'
+    shadedJacksonAnnotations2186 'com.fasterxml.jackson.core:jackson-annotations:2.18.6'
+    shadedJacksonAnnotations220 'com.fasterxml.jackson.core:jackson-annotations:2.20'
+
     constraints {
       implementation 'ch.qos.logback:logback-core:1.5.34'
     }
