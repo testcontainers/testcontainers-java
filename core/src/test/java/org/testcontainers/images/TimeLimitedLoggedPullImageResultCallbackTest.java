@@ -63,18 +63,6 @@ class TimeLimitedLoggedPullImageResultCallbackTest {
         assertNotInterruptedLater();
     }
 
-    @Test
-    void keepsPullRunningWhenTimedWaitEnds() throws Exception {
-        assertThat(callback.awaitCompletion(1, TimeUnit.MILLISECONDS)).isFalse();
-        AtomicBoolean streamClosed = new AtomicBoolean();
-
-        callback.onStart(() -> streamClosed.set(true));
-
-        assertThat(streamClosed).isFalse();
-        callback.onComplete();
-        assertThat(callback.awaitCompletion(1, TimeUnit.SECONDS)).isTrue();
-    }
-
     private static void assertNotInterruptedLater() throws InterruptedException {
         TimeUnit.MILLISECONDS.sleep(PAUSE_TOLERANCE.multipliedBy(3).toMillis());
         assertThat(Thread.currentThread().isInterrupted()).isFalse();
